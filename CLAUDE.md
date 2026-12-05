@@ -1325,6 +1325,18 @@ olmaması gereken her karakter `FormulaError` (bir `ValueError`) verir.
 - Kuralları sunucudan okumak için PythonAnywhere konsolunda salt okunur bir sorgu yeterlidir (MySQL'de tablo adı
   küçük harf: `sandikrule`). API ile bir konsola komut göndermek için konsolun tarayıcıda bir kez açılmış olması gerekir.
 
+### Kural ekleme/düzenleme sayfası (`/sandik/<id>/sandik-kurali-ekle`, `/sandik/<id>/sk-<id>/duzenle`)
+
+Kullanıcı istedi (2026-12): sayfa adım adım ve açıklamalıdır. İkisi aynı şablonu kullanır
+(`sandik/add_sandik_rule_page.html`; düzenlemede `sandik_rule` doludur). Alanlar ortak `utils/parts/form.html` ile
+değil elle çizilir (alan adları `type`, `condition_formula`, `value_formula` aynı kalır): tür kartla seçilir, türe göre
+hazır örnekler vardır, koşul "Her zaman / Yalnızca bir koşul sağlanınca" diye sorulur, değişken düğmeleri yalnızca o
+türde geçerli olanları (`SandikRule.variables_of_type`) gösterir, formül canlı olarak türkçe okunur, örnek değerlerle
+denenir ve kuralın sıradaki yeri (koşulsuz bir kuraldan sonra kalıyorsa uyarıyla) gösterilir. Tarayıcıdaki hesap yalnızca
+yol gösterir; doğrulama sunucudadır. **Düzenlemede tür değişmez** (sıra başka listeye geçerdi), yalnızca formüller
+(`utils.update_formulas_of_sandik_rule`, aynı doğrulama: `validate_sandik_rule_formulas`). Testler
+`tests/test_sandik_rule_page.py`.
+
 ### Değişkenler ve kural türleri
 
 | Değişken | Değeri | Kullanılabildiği kural |

@@ -484,7 +484,8 @@ def check_rule_variables_for_type(type, formulas):
                 raise InvalidRuleFormula(f"{{{variable}}} \"{type_name}\" kuralında kullanılamaz.{usable}")
 
 
-def add_sandik_rule_to_sandik(condition_formula, value_formula, type, sandik, **kwargs):
+def validate_sandik_rule_formulas(condition_formula, value_formula, type):
+    """Kural kaydedilmeden (eklenirken ya da düzenlenirken) önce iki formülü ve değişkenleri denetler."""
     try:
         comp_ops = list(SandikRule.COMPARISON_OPERATOR.strings.keys())
         arith_ops = list(SandikRule.ARITHMETIC_OPERATOR.strings.keys())
@@ -496,9 +497,22 @@ def add_sandik_rule_to_sandik(condition_formula, value_formula, type, sandik, **
         raise InvalidRuleVariable(f"Sandık kuralı geçersiz değişken veya geçersiz karakter içeriyor: {e}")
     check_rule_variables_for_type(type=type, formulas=(condition_formula, value_formula))
 
+
+def add_sandik_rule_to_sandik(condition_formula, value_formula, type, sandik, **kwargs):
+    validate_sandik_rule_formulas(condition_formula=condition_formula, value_formula=value_formula, type=type)
+
     order = db.get_last_rule_order(sandik=sandik, type=type) + 1
     return db.create_sandik_rule(condition_formula=condition_formula, value_formula=value_formula, type=type,
                                  order=order, sandik=sandik, **kwargs)
+
+
+def update_formulas_of_sandik_rule(sandik_rule, condition_formula, value_formula, updated_by):
+    """Kuralın formüllerini değiştirir; türü ve sırası değişmez (tür değişseydi sıra da başka listeye geçerdi)."""
+    condition_formula = condition_formula or ""
+    validate_sandik_rule_formulas(condition_formula=condition_formula, value_formula=value_formula,
+                                  type=sandik_rule.type)
+    return db.update_sandik_rule(sandik_rule=sandik_rule, updated_by=updated_by,
+                                 condition_formula=condition_formula, value_formula=value_formula)
 
 
 def validate_whose_of_sandik(sandik, share_id: int = None, member_id: int = None):
