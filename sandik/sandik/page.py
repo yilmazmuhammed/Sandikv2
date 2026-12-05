@@ -642,24 +642,68 @@ def send_sms_page(sandik_id):
 """
 
 
+def _sandik_rules_for_editor(exclude=None):
+    """Kural sayfasındaki "sıralama" önizlemesi için sandığın kuralları (türe göre, sırasıyla)."""
+    groups = db.get_sandik_rules_groups_by_category(sandik=g.sandik)
+    return {
+        str(rule_type): [{"id": r.id, "order": r.order, "condition": r.condition_formula or "",
+                          "value": r.value_formula} for r in rules if r != exclude]
+        for rule_type, rules in groups.items()
+    }
+
+
+def _render_sandik_rule_editor(form, title, sandik_rule=None):
+    return render_template("sandik/add_sandik_rule_page.html", sandik_rule=sandik_rule,
+                           existing_rules=_sandik_rules_for_editor(exclude=sandik_rule),
+                           page_info=FormPI(title=title, form=form, active_dropdown='sandik-rules'))
+
+
 @sandik_page_bp.route("/<int:sandik_id>/sandik-kurali-ekle", methods=["GET", "POST"])
 @sandik_authorization_required(permission="write")
 def add_sandik_rule_page(sandik_id):
     form = forms.SandikRuleForm()
+    if request.method == "GET" and request.args.get("type"):
+        # Kurallar sayfasındaki "+" düğmesi türü adresle verir; seçili gelsin.
+        form.type.data = request.args.get("type")
 
     if form.validate_on_submit():
         try:
             utils.add_sandik_rule_to_sandik(condition_formula=form.condition_formula.data,
                                             value_formula=form.value_formula.data,
                                             type=form.type.data, sandik=g.sandik, created_by=current_user)
+            flash("Kural eklendi.", "success")
             next_url = get_next_url(
-                request.args, default_url=url_for("sandik_page_bp.add_sandik_rule_page", sandik_id=sandik_id)
+                request.args, default_url=url_for("sandik_page_bp.sandik_rules_page", sandik_id=sandik_id)
             )
             return redirect(next_url)
         except (RuleOperatorCountException, InvalidRuleFormula) as e:
             flash(str(e), "danger")
-    return render_template("sandik/add_sandik_rule_page.html",
-                           page_info=FormPI(title="Sandık kuralı ekle", form=form, active_dropdown='sandik-rules'))
+    return _render_sandik_rule_editor(form=form, title="Sandık kuralı ekle")
+
+
+@sandik_page_bp.route("/<int:sandik_id>/sk-<int:sandik_rule_id>/duzenle", methods=["GET", "POST"])
+@sandik_authorization_required(permission="write")
+@sandik_rule_required
+def edit_sandik_rule_page(sandik_id, sandik_rule_id):
+    rule = g.sandik_rule
+    form = forms.SandikRuleForm(form_title="Sandık kuralını düzenle")
+    if request.method == "GET":
+        form.type.data = str(rule.type)
+        form.condition_formula.data = rule.condition_formula
+        form.value_formula.data = rule.value_formula
+    else:
+        # Tür düzenlenemez: formdan gelen değer yok sayılır, kuralın kendi türüyle doğrulanır.
+        form.type.data = str(rule.type)
+
+    if form.validate_on_submit():
+        try:
+            utils.update_formulas_of_sandik_rule(sandik_rule=rule, condition_formula=form.condition_formula.data,
+                                                 value_formula=form.value_formula.data, updated_by=current_user)
+            flash("Kural güncellendi.", "success")
+            return redirect(url_for("sandik_page_bp.sandik_rules_page", sandik_id=sandik_id))
+        except (RuleOperatorCountException, InvalidRuleFormula) as e:
+            flash(str(e), "danger")
+    return _render_sandik_rule_editor(form=form, title="Sandık kuralını düzenle", sandik_rule=rule)
 
 
 @sandik_page_bp.route("/<int:sandik_id>/sandik-kurallari")

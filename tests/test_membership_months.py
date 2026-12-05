@@ -128,7 +128,7 @@ def test_add_rule_page_offers_the_variable_and_explains_where_it_can_be_used(app
         session["_fresh"] = True
     url = f"/sandik/{ids['sandik']}/sandik-kurali-ekle"
     page = client.get(url, base_url=base_url).get_data(as_text=True)
-    assert 'id="uyelik_ay"' in page
+    assert '"uyelik_ay":' in page  # değişken düğmeleri sayfadaki bu listeden çizilir
     token = re.search(r'<meta name="csrf-token" content="([^"]+)"', page).group(1)
 
     def post(rule_type, condition_formula, value_formula):
