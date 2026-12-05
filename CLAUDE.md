@@ -1448,6 +1448,10 @@ Claude yaptı.
   Limit ve taksit tamamen sandık kurallarından gelir. Kural limiti 0 verirse üye talep gönderemez ve ekran "Sandık
   kurallarına göre şu an borç alamıyorsunuz" der (`utils.NO_LIMIT_TEXT`). Kurallar sayfasına bağlantı **yalnızca
   sandıkta okuma yetkisi olana** verilir (`sandik_rules_page` `read` ister); diğerine yöneticiye sorması söylenir.
+- **"Vadesi geçmiş ödemeniz görünüyor" uyarısı** (`utils.overdue_amount`) yalnızca **geçmiş aylardan** kalan ödenmemiş
+  aidat ve taksitleri sayar, işleme konmamış para düşülür. Bu ayın ödemesi vadesi geçmiş değildir. İlk sürüm
+  `sum_of_unpaid_and_due_payments`ı kullanıyordu; o bu ayı da saydığı için ayın ödemesini henüz yapmamış üyeye bu uyarı
+  çıkıyordu (Muhammed fark etti, 2026-12). "Vadesi gelmiş" (bu ay dahil) ile "vadesi geçmiş" (önceki aylar) karıştırılmaz.
 - **Bir üyenin birden çok bekleyen talebi olabilir ve her talep limite ayrı ayrı bakar** (Muhammed istedi):
   bekleyenlerin toplamı limiti geçebilir, çünkü üye her birinin tarihinde o limite ulaşmış olabilir. Sıra planında
   da aynı üyenin öndeki talebi verilmiş sayılmaz. Talepten sonra limit düşerse limiti aşan talep "limit aşıldı" olur.
