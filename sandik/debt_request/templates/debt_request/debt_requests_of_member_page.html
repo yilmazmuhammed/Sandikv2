@@ -1,0 +1,120 @@
+{% extends "utils/layout.html" %}
+{% import "utils/parts/macros.html" as macros %}
+
+{#
+  Borç taleplerim: üyenin bekleyen ve sonuçlanmış talepleri, sunucuda çizilir (Muhammed istedi, PR #77 ikinci tur:
+  talep açma ile talepleri görme ayrı sayfalar). Yeni talep "Borç iste" sayfasındadır (`create_debt_request_page`).
+  Sonuç bildirimleri ve sol menü bu sayfaya gelir; reddedilen talebin notu burada görünür.
+#}
+
+{% block css_block %}
+<style>
+  .dr-page { max-width: 680px; margin: 0 auto; }
+  .dr-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .dr-top p { margin: 0; }
+  .dr-top .btn { white-space: nowrap; }
+  .dr-empty { text-align: center; padding: 28px 16px; }
+  .dr-empty p { color: #5b6670; margin-bottom: 14px; }
+  .dr-req { border: 1px solid #e1e4e8; border-radius: 6px; padding: 9px 12px; margin-bottom: 8px; background: #fff; }
+  .dr-req-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .dr-req-head b { font-size: 16px; }
+  .dr-req .meta { color: #7b8794; font-size: 12px; }
+  .dr-req .state { font-size: 13px; margin-top: 4px; white-space: pre-line; }
+  .dr-req .note-line { font-size: 13px; margin-top: 4px; color: #5b6670; }
+  .dr-req .btns { margin-top: 6px; }
+  .dr-section-title { margin: 18px 0 8px; }
+  .dr-badge { font-size: 12px; font-weight: 600; border-radius: 10px; padding: 1px 8px; white-space: nowrap; }
+  .dr-badge.given { background: #eaf7ee; color: #1e6b34; }
+  .dr-badge.rejected { background: #fdecec; color: #a12a2a; }
+  .dr-badge.cancelled { background: #eef0f2; color: #5b6670; }
+  .dr-facts { font-size: 12.5px; color: #5b6670; background: #f6f8fa; border: 1px solid #e1e4e8; border-radius: 6px;
+              padding: 8px 12px; margin: 4px 0 12px; }
+  .dr-facts ul { margin: 4px 0 0; padding-left: 18px; }
+  .dr-facts a { color: #2c6fbb; text-decoration: underline; }
+</style>
+{% endblock %}
+
+{% block content_block %}
+  {{ macros.page_header(page_info.title) }}
+  <div class="wrapper-md">
+    <div class="dr-page">
+      {% set waiting = g.requests.waiting %}
+      {% set resolved = g.requests.resolved %}
+
+      {% if not g.sandik.is_debt_request_enabled %}
+        <div class="alert alert-info">
+          Bu sandıkta borç talebi henüz açılmadı. Borç için sandık yöneticinize doğrudan yazabilirsiniz.
+        </div>
+      {% elif not waiting and not resolved %}
+        <div class="panel panel-default">
+          <div class="panel-body dr-empty">
+            <p>Henüz borç talebi göndermediniz. Borç isterken tutarı, ne zamana lazım olduğunu ve taksit sayısını
+              yazarsınız; talebiniz yöneticiye iletilir.</p>
+            <a class="btn btn-primary" href="{{ url_for('debt_request_page_bp.create_debt_request_page', sandik_id=g.sandik.id) }}">
+              <i class="fa-solid fa-plus"></i> Borç iste
+            </a>
+          </div>
+        </div>
+      {% else %}
+        <div class="dr-top">
+          <p class="text-muted">
+            {% if waiting %}{{ waiting|length }} bekleyen talebiniz var.{% else %}Bekleyen talebiniz yok.{% endif %}
+          </p>
+          <a class="btn btn-primary" href="{{ url_for('debt_request_page_bp.create_debt_request_page', sandik_id=g.sandik.id) }}">
+            <i class="fa-solid fa-plus"></i> Borç iste
+          </a>
+        </div>
+      {% endif %}
+
+      {% if waiting %}
+        <h4 class="dr-section-title">Bekleyen talepleriniz</h4>
+        {% for req in waiting %}
+          <div class="dr-req">
+            <div class="dr-req-head">
+              <b>{{ req.amount }}</b>
+              <span class="meta">{{ req.number_of_installment }} taksit · {{ req.needed_date }} tarihine</span>
+            </div>
+            <div class="meta">Gönderilme: {{ req.creation_time }}</div>
+            {% if req.note %}<div class="note-line">Notunuz: {{ req.note }}</div>{% endif %}
+            <div class="state">{{ req.state_text }}</div>
+            {% if g.sandik.is_debt_request_enabled %}
+            <div class="btns">
+              <a href="{{ url_for('debt_request_page_bp.cancel_debt_request_page', sandik_id=g.sandik.id, request_id=req.id) }}"
+                 class="btn btn-xs btn-default dialog-confirm" data-method="post"
+                 confirm-message="{{ req.amount }} tutarındaki talebiniz iptal edilsin mi?">Talebi iptal et</a>
+            </div>
+            {% endif %}
+          </div>
+        {% endfor %}
+
+        {# Muhammed istedi (PR #77): tahmin ve talep durumu gösterilirken bunlar her zaman yazmalı #}
+        <div class="dr-facts">
+          <b>Gösterilen sıra ve tarih tahmindir:</b>
+          <ul>
+            <li>Sıra ve “para şu ay birikir” bilgisi tahmindir, değişebilir.</li>
+            <li>Herkes borcu bu ekrandan istemez; yönetici doğrudan da borç verebilir.</li>
+            <li>Burada söylenenler sandık ya da yönetici için bir yükümlülük doğurmaz.</li>
+            <li>Borç sırasında sizden önde olan biri sonradan talep ederse önce o alır.</li>
+          </ul>
+          <a href="{{ url_for('intro_page_bp.debt_request_intro_page') }}">Borç talebi nasıl işler?</a>
+        </div>
+      {% endif %}
+
+      {% if resolved %}
+        <h4 class="dr-section-title">Geçmiş talepleriniz</h4>
+        {% for req in resolved %}
+          <div class="dr-req">
+            <div class="dr-req-head">
+              <b>{{ req.amount }}</b>
+              <span class="dr-badge {{ req.status_key }}">{{ req.status }}</span>
+            </div>
+            <div class="meta">{{ req.number_of_installment }} taksit · {{ req.needed_date }} tarihine · Gönderilme: {{ req.creation_time }}</div>
+            {% if req.resolved_time %}<div class="meta">{{ req.status }}: {{ req.resolved_time }}</div>{% endif %}
+            {% if req.note %}<div class="note-line">Notunuz: {{ req.note }}</div>{% endif %}
+            {% if req.resolution_note %}<div class="note-line">Yöneticinin notu: {{ req.resolution_note }}</div>{% endif %}
+          </div>
+        {% endfor %}
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}

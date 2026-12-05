@@ -1,7 +1,9 @@
 """Borç talebi sayfaları.
 
-Üye tarafı (`/sandik/<id>/borc-iste`): sohbet olarak açılır, düğmeyle form görünümüne geçilir. İki görünüm de
-`api.py`deki aynı JSON uçlarını ve aynı doğrulamayı kullanır; formda tahmin alanlar değiştikçe canlı güncellenir.
+Üye tarafı iki sayfadır (sitedeki liste / ekleme ayrımı gibi): "Borç taleplerim" (`/sandik/<id>/u-borc-talepleri`)
+bekleyen ve sonuçlanmış talepleri sunucuda çizer, iptal de oradan yapılır; "Borç iste" (`/sandik/<id>/borc-iste`)
+yalnızca yeni talep içindir: sohbet olarak açılır, düğmeyle form görünümüne geçilir. İki görünüm de `api.py`deki aynı
+JSON uçlarını ve aynı doğrulamayı kullanır; formda tahmin alanlar değiştikçe canlı güncellenir.
 Yönetici tarafı (`/sandik/<id>/borc-talepleri`) bekleyen talepleri ve kasaya göre öneriyi gösterir. Özellik sandık
 ayarlarından (`Sandık bilgilerini güncelle`) açılıp kapatılır.
 """
@@ -29,10 +31,33 @@ debt_request_page_bp = Blueprint('debt_request_page_bp', __name__, template_fold
 """
 
 
+@debt_request_page_bp.route('u-borc-talepleri')
+@to_be_member_of_sandik_required
+def debt_requests_of_member_page(sandik_id):
+    """Üyenin talepleri: bekleyenler (sıra, tahmin, iptal) ve sonuçlanmışlar. Talep açma ayrı sayfadır."""
+    g.requests = utils.get_member_requests(g.member)
+    return render_template("debt_request/debt_requests_of_member_page.html",
+                           page_info=LayoutPI(title="Borç taleplerim", active_dropdown="member-debt-request"))
+
+
+@debt_request_page_bp.route('u-borc-talepleri/<int:request_id>/iptal', methods=["POST"])
+@to_be_member_of_sandik_required
+@debt_request_required(of_member=True)
+def cancel_debt_request_page(sandik_id, request_id):
+    try:
+        utils.cancel_request(g.debt_request, cancelled_by=current_user)
+        flash("Talebiniz iptal edildi.", "info")
+    except DebtRequestException as e:
+        rollback_and_reload()
+        flash(str(e), "danger")
+    return redirect(url_for("debt_request_page_bp.debt_requests_of_member_page", sandik_id=sandik_id))
+
+
 @debt_request_page_bp.route('borc-iste')
 @to_be_member_of_sandik_required
-def member_page(sandik_id):
-    """Sohbet olarak açılır, düğmeyle form görünümüne geçilir; ikisi de `api.py`deki aynı uçlara gönderir."""
+def create_debt_request_page(sandik_id):
+    """Sohbet olarak açılır, düğmeyle form görünümüne geçilir; ikisi de `api.py`deki aynı uçlara gönderir.
+    Gönderilen talep "Borç taleplerim"de görünür; bu sayfa yalnızca bekleyen talep sayısını söyler."""
     today = date.today()
     form = forms.DebtRequestForm()
     form.needed_date.render_kw = {"min": today.isoformat(),
@@ -40,7 +65,8 @@ def member_page(sandik_id):
     form.needed_date.data = today
     form.number_of_installment.data = 1
     g.form = form
-    return render_template("debt_request/member_page.html",
+    g.waiting_count = db.get_waiting_requests_of_member(g.member).count() if g.sandik.is_debt_request_enabled else 0
+    return render_template("debt_request/create_debt_request_page.html",
                            page_info=LayoutPI(title="Borç iste", active_dropdown="member-debt-request"))
 
 

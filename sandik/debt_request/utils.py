@@ -29,7 +29,7 @@ from sandik.debt_request.exceptions import DebtRequestIsNotWaiting, InvalidDebtR
 from sandik.sandik.exceptions import NoValidRuleFound
 from sandik.transaction import utils as transaction_utils
 from sandik.utils import period as period_utils, sandik_preferences
-from sandik.utils.db_models import Installment, MoneyTransaction
+from sandik.utils.db_models import DebtRequest, Installment, MoneyTransaction
 
 FORECAST_MONTHS = 36  # tahmin ufku
 MAX_NEEDED_MONTHS = 24  # "ne zamana lazım" en fazla bu kadar ileri olabilir
@@ -96,15 +96,14 @@ def get_member_overview(member, today=None):
         "max_amount": None,
         "block_reason": None,
         "overdue_amount": transaction_utils.sum_of_unpaid_and_due_payments(whose=member),
-        "waiting_requests": [],
+        "waiting_count": 0,
         "today": today,
     }
     if not overview["enabled"]:
         return overview
 
-    waiting = list(db.get_waiting_requests_of_member(member))
-    plan = build_plan(sandik) if waiting else None
-    overview["waiting_requests"] = [describe_request_for_member(r, plan=plan) for r in waiting]
+    # Bekleyen taleplerin durumu "Borç taleplerim" sayfasındadır; "Borç iste" ekranı yalnızca sayısını söyler
+    overview["waiting_count"] = db.get_waiting_requests_of_member(member).count()
     overview["max_amount"], overview["block_reason"] = limit_state(member)
     return overview
 
@@ -374,7 +373,12 @@ def describe_request_for_member(request, plan=None):
         "status": request.status_str(),
         "creation_time": request.creation_time.strftime("%d.%m.%Y %H:%M"),
         "is_waiting": request.is_waiting(),
+        "is_given": request.is_given(),
+        "status_key": ("given" if request.is_given() else "waiting" if request.is_waiting()
+                       else "rejected" if request.status == DebtRequest.STATUS.REJECTED else "cancelled"),
         "resolution_note": request.resolution_note,
+        "resolved_time": request.resolved_time.strftime("%d.%m.%Y %H:%M") if request.resolved_time else "",
+        "note": request.note,
     }
     if request.is_waiting():
         plan = plan or build_plan(sandik)
@@ -382,6 +386,48 @@ def describe_request_for_member(request, plan=None):
         if item:
             data.update(_member_view_of_item(sandik, item, len(plan["items"])))
     return data
+
+
+def estimate_line(estimate, needed_text):
+    """Tahminin tek satırlık anlatımı ("Borç iste" ekranındaki `estimateLine` ile aynı metinler)."""
+    if not estimate:
+        return ""
+    if estimate["kind"] == "now":
+        return "Kasada şu an bu kadar para var ✅"
+    if estimate["kind"] == "beyond":
+        return "Bu tutar önümüzdeki yıllarda kasada birikmiyor gibi görünüyor ❗"
+    if estimate["on_time"]:
+        return f"{estimate['text']} — istediğiniz tarihe ({needed_text}) yetişiyor ✅"
+    return f"{estimate['text']} — istediğiniz tarihten ({needed_text}) sonra ⏳"
+
+
+def waiting_state_text(data):
+    """Bekleyen talebin üyeye anlatımı (`describe_request_for_member` çıktısından)."""
+    state = data.get("state")
+    if state == ITEM_STATE.READY:
+        return "Kasada bu talep için yeterli para var. Yönetici parayı gönderdiğinde size bildirim gelecek."
+    if state == ITEM_STATE.OVER_LIMIT:
+        return ("Talebiniz şu anki borç limitinizin üstünde kaldı. Yönetici sizinle iletişime geçebilir ya da talebi "
+                "iptal edip daha düşük bir tutar isteyebilirsiniz.")
+    if state == ITEM_STATE.WAITING_CASH:
+        ahead = (f" (önünüzdeki {data['ahead_count']} talebin toplamı {data['ahead_amount']})"
+                 if data["ahead_count"] > 0 else "")
+        return (f"Kasada şu an yeterli para yok. Sıranız: {data['queue_number']} / {data['waiting_count']}{ahead}\n"
+                f"{estimate_line(data.get('estimate'), data['needed_date'])} (tahmini)")
+    return ""
+
+
+def get_member_requests(member):
+    """"Borç taleplerim" sayfası: bekleyenler (sıra, tahmin ve anlatımıyla) ve sonuçlanmışlar (en yenisi önce)."""
+    waiting = list(db.get_waiting_requests_of_member(member))
+    plan = build_plan(member.sandik_ref) if waiting else None
+    waiting_data = []
+    for request in waiting:
+        data = describe_request_for_member(request, plan=plan)
+        data["state_text"] = waiting_state_text(data)
+        waiting_data.append(data)
+    resolved = [describe_request_for_member(r) for r in db.get_resolved_requests_of_member(member)]
+    return {"waiting": waiting_data, "resolved": resolved}
 
 
 """

@@ -96,7 +96,8 @@ def test_each_waiting_request_is_checked_against_the_limit_on_its_own():
     flush()
 
     overview = utils.get_member_overview(member)
-    assert [r["id"] for r in overview["waiting_requests"]] == [first.id, second.id]
+    assert overview["waiting_count"] == 2
+    assert [r["id"] for r in utils.get_member_requests(member)["waiting"]] == [first.id, second.id]
     assert overview["max_amount"] == Decimal("3000") and overview["block_reason"] is None
     # İkinci talebin sırası hesaplanırken ilki verilmiş sayılmaz: ikisi de sırada, ikisi de limitin içinde
     states = {i["request"]: i["state"] for i in utils.build_plan(sandik)["items"]}
@@ -237,6 +238,48 @@ def test_approve_writes_the_debt_and_closes_the_request():
 
 
 @db_session
+def test_a_money_transaction_meets_only_one_request():
+    """Para işlemi ile talep birebirdir (PR #77 ikinci tur): aynı işlem ikinci bir talebe bağlanamaz."""
+    from pony.orm.core import CacheIndexError
+
+    admin, sandik = setup_sandik()
+    a = add_member(sandik, admin, paid=Decimal("1000"))
+    add_member(sandik, admin, paid=Decimal("1000"))
+    first = utils.create_request(a, Decimal("1000"), SOON, 2, created_by=a.web_user_ref)
+    second = utils.create_request(a, Decimal("1000"), SOON, 2, created_by=a.web_user_ref)
+    flush()
+    money_transaction = utils.approve_request(first, approved_by=admin)
+    flush()
+    assert money_transaction.debt_request_ref == first
+    with pytest.raises(CacheIndexError):
+        second.money_transaction_ref = money_transaction
+        flush()
+
+
+@db_session
+def test_waiting_condition_is_one_method_in_queries_too():
+    """`is_waiting()` sorgularda da kullanılır; sayılar ve listeler aynı tanıma bakar."""
+    admin, sandik = setup_sandik()
+    a = add_member(sandik, admin, paid=Decimal("1000"))
+    add_member(sandik, admin, paid=Decimal("1000"))
+    given = utils.create_request(a, Decimal("500"), SOON, 1, created_by=a.web_user_ref)
+    rejected = utils.create_request(a, Decimal("500"), SOON, 1, created_by=a.web_user_ref)
+    waiting = utils.create_request(a, Decimal("500"), SOON, 1, created_by=a.web_user_ref)
+    flush()
+    utils.approve_request(given, approved_by=admin)
+    utils.reject_request(rejected, rejected_by=admin, reason="Kasa yok")
+    flush()
+
+    assert sandik.waiting_debt_requests_count() == 1
+    assert list(dr_db.get_waiting_requests_of_member(a)) == [waiting]
+    assert set(dr_db.get_resolved_requests_of_sandik(sandik)) == {given, rejected}
+    requests = utils.get_member_requests(a)
+    assert [r["id"] for r in requests["waiting"]] == [waiting.id] and requests["waiting"][0]["state_text"]
+    assert {r["status_key"] for r in requests["resolved"]} == {"given", "rejected"}
+    assert next(r for r in requests["resolved"] if r["id"] == rejected.id)["resolution_note"] == "Kasa yok"
+
+
+@db_session
 def test_member_view_hides_other_members():
     admin, sandik = setup_sandik()
     a = add_member(sandik, admin, paid=Decimal("1000"), opened=LONG_AGO)
@@ -250,3 +293,36 @@ def test_member_view_hides_other_members():
     assert view["queue_number"] == 1 and view["ahead_count"] == 0
     assert view["state"] == utils.ITEM_STATE.WAITING_CASH  # kasada 500 kaldı
     assert "Üye" not in str(view)  # başka üyenin adı yok
+
+
+def test_json_backup_keeps_the_request_transaction_link():
+    """Birebir bağın sütunu talep tablosundadır: para işlemi yedekten geri yüklenirken bağ atlanır, talep yazılınca
+    kurulur (`backup/db.py → EXCLUDED_RELATIONS`). Alan eski yedeklerde yoksa da geri yükleme çalışır."""
+    import json
+
+    from sandik.backup import utils as backup_utils
+    from sandik.utils.db_models import MoneyTransaction
+
+    with db_session:
+        admin, sandik = setup_sandik()
+        a = add_member(sandik, admin, paid=Decimal("1000"))
+        add_member(sandik, admin, paid=Decimal("1000"))
+        request = utils.create_request(a, Decimal("1000"), SOON, 2, created_by=a.web_user_ref)
+        flush()
+        money_transaction = utils.approve_request(request, approved_by=admin)
+        flush()
+        request_id, money_transaction_id = request.id, money_transaction.id
+    with db_session:
+        dumped = json.dumps(backup_utils.backup_database(), default=str)
+    with db_session:
+        backup_utils.restore_database(json.loads(dumped))
+    with db_session:
+        assert DebtRequest[request_id].money_transaction_ref.id == money_transaction_id
+        assert MoneyTransaction[money_transaction_id].debt_request_ref.id == request_id
+
+    old_backup = json.loads(dumped)
+    for row in old_backup["MoneyTransaction"]:  # alan eklenmeden önce alınmış yedek
+        row.pop("debt_request_ref")
+    with db_session:
+        backup_utils.restore_database(old_backup)
+        assert DebtRequest[request_id].money_transaction_ref.id == money_transaction_id

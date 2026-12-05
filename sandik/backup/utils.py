@@ -35,7 +35,7 @@ def restore_database(backup_data):
     for table, relations in db.EXCLUDED_RELATIONS.items():
         for relation in relations:
             for row in backup_data[table.__name__]:
-                row.pop(relation)
+                row.pop(relation, None)  # alan sonradan eklendiyse eski yedekte yoktur
 
     admin_users = auth_db.get_admin_web_users()
     admin_users_data = [user.to_dict() for user in admin_users]

@@ -1,11 +1,12 @@
 """Borç talebi tablosuna yazan tek katman; her yazma bir `Log` satırı da oluşturur.
 
-Bekleyen talep: durumu `WAITING` **ve** para işlemine bağlı değil. Verilmiş talep: `money_transaction_ref` dolu
+Bekleyen talep: `DebtRequest.is_waiting()` (durumu `WAITING` **ve** para işlemine bağlı değil); sorgularda da o
+kullanılır, koşul elle yazılmaz. Verilmiş talep: `money_transaction_ref` dolu
 (ayrı bir durum yoktur; para işlemi silinince Pony alanı boşaltır ve talep kendiliğinden yeniden bekler).
 """
 from datetime import datetime
 
-from pony.orm import flush, select
+from pony.orm import desc, flush, select
 
 from sandik.utils.db_models import DebtRequest, Log
 
@@ -22,23 +23,24 @@ def get_debt_request(**kwargs) -> DebtRequest:
 
 
 def get_waiting_requests_of_sandik(sandik):
-    return select(r for r in DebtRequest
-                  if r.member_ref.sandik_ref == sandik and r.status == DebtRequest.STATUS.WAITING
-                  and r.money_transaction_ref is None)
+    return select(r for r in DebtRequest if r.member_ref.sandik_ref == sandik and r.is_waiting())
 
 
 def get_resolved_requests_of_sandik(sandik):
     """Sonuçlanmış talepler: verilmiş, reddedilmiş ya da iptal edilmiş."""
-    return select(r for r in DebtRequest
-                  if r.member_ref.sandik_ref == sandik
-                  and (r.status != DebtRequest.STATUS.WAITING or r.money_transaction_ref is not None))
+    return select(r for r in DebtRequest if r.member_ref.sandik_ref == sandik and not r.is_waiting())
 
 
 def get_waiting_requests_of_member(member):
     """Üyenin bekleyen talepleri, gönderilme sırasıyla (bir üyenin birden çok bekleyen talebi olabilir)."""
     return select(r for r in DebtRequest
-                  if r.member_ref == member and r.status == DebtRequest.STATUS.WAITING
-                  and r.money_transaction_ref is None).order_by(lambda r: (r.creation_time, r.id))
+                  if r.member_ref == member and r.is_waiting()).order_by(lambda r: (r.creation_time, r.id))
+
+
+def get_resolved_requests_of_member(member):
+    """Üyenin sonuçlanmış talepleri, en yenisi önce (sonuçlanma zamanına göre)."""
+    return select(r for r in DebtRequest
+                  if r.member_ref == member and not r.is_waiting()).order_by(lambda r: (desc(r.resolved_time), desc(r.id)))
 
 
 def create_debt_request(member, amount, number_of_installment, needed_date, created_by, note="") -> DebtRequest:

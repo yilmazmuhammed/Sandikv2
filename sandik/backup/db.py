@@ -21,7 +21,9 @@ INCLUDED_RELATION_SETS = {
 }
 
 EXCLUDED_RELATIONS = {
-    SubReceipt: ["debt_ref", "installment_ref", "revenue_retracted_ref", "expense_retracted_ref"]
+    SubReceipt: ["debt_ref", "installment_ref", "revenue_retracted_ref", "expense_retracted_ref"],
+    # Birebir ilişkinin sütunu talep tablosundadır; bağ `DebtRequest.money_transaction_ref` yazılırken kurulur
+    MoneyTransaction: ["debt_request_ref"],
 }
 
 

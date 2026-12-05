@@ -7,13 +7,13 @@ denetlenir; formun kendi `csrf_token` alanı JSON'da olmadığı için burada ka
 Yönetici işlemleri (ver/reddet) form gönderen sayfalardır, `page.py`dedir.
 """
 from dateutil.relativedelta import relativedelta
-from flask import Blueprint, g, jsonify
+from flask import Blueprint, flash, g, jsonify, url_for
 from flask_login import current_user
 
 from sandik.debt_request import notify, utils
 from sandik.debt_request.exceptions import DebtRequestException
 from sandik.debt_request.forms import DebtRequestForm
-from sandik.debt_request.requirement import debt_request_enabled_required, debt_request_required
+from sandik.debt_request.requirement import debt_request_enabled_required
 from sandik.sandik.requirement import to_be_member_of_sandik_required
 from sandik.utils import rollback_and_reload
 
@@ -98,15 +98,7 @@ def member_create_api(sandik_id):
     except DebtRequestException as e:
         rollback_and_reload()
         return _json_error(str(e))
-    return jsonify(result=True, request=utils.describe_request_for_member(debt_request))
-
-
-@debt_request_api_bp.route('borc-talebi/<int:request_id>/iptal', methods=["POST"])
-@to_be_member_of_sandik_required
-@debt_request_required(of_member=True)
-def member_cancel_api(sandik_id, request_id):
-    try:
-        utils.cancel_request(g.debt_request, cancelled_by=current_user)
-    except DebtRequestException as e:
-        return _json_error(str(e))
-    return jsonify(result=True)
+    # Ekran gönderimden sonra "Borç taleplerim"e geçer; bildirim orada görünür
+    flash("Talebiniz yöneticiye iletildi. Durumunu bu sayfadan takip edebilirsiniz.", "success")
+    return jsonify(result=True, request=utils.describe_request_for_member(debt_request),
+                   next_url=url_for("debt_request_page_bp.debt_requests_of_member_page", sandik_id=sandik_id))

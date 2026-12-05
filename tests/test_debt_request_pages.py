@@ -90,7 +90,7 @@ def test_member_flow_preview_send_and_cancel(app, world):
     token = _token(client, sid)
 
     status = client.get(_api(sid, "durum"), base_url=BASE_URL).get_json()
-    assert status["enabled"] and Decimal(status["max_amount"]["value"]) == 3000 and status["waiting_requests"] == []
+    assert status["enabled"] and Decimal(status["max_amount"]["value"]) == 3000 and status["waiting_count"] == 0
 
     check = _json(client, _api(sid, "kontrol"), {"amount": "5000"}, token).get_json()
     assert not check["result"] and "en fazla" in check["problems"][0]
@@ -110,6 +110,8 @@ def test_member_flow_preview_send_and_cancel(app, world):
                  {"amount": "1500", "needed_date": SOON, "number_of_installment": 7, "note": "<b>x</b>"},
                  token).get_json()
     assert sent["result"] and sent["request"]["queue_number"] == 1 and sent["request"]["number_of_installment"] == 7
+    # Ekran gönderimden sonra "Borç taleplerim"e geçer
+    assert sent["next_url"] == f"/sandik/{sid}/u-borc-talepleri"
     # İkinci talep de gönderilebilir ve limite ayrı bakar (PR #77): 1.500 + 3.000 > 3.000 olsa da kabul edilir
     second = _json(client, _api(sid, "gonder"),
                    {"amount": "3.000", "needed_date": SOON, "number_of_installment": 1}, token).get_json()
@@ -118,15 +120,32 @@ def test_member_flow_preview_send_and_cancel(app, world):
                      {"amount": "3.500", "needed_date": SOON, "number_of_installment": 1}, token)
     assert too_much.status_code == 400 and "en fazla 3.000" in too_much.get_json()["msg"]
     status = client.get(_api(sid, "durum"), base_url=BASE_URL).get_json()
-    assert len(status["waiting_requests"]) == 2 and Decimal(status["max_amount"]["value"]) == 3000
+    assert status["waiting_count"] == 2 and Decimal(status["max_amount"]["value"]) == 3000
 
-    # Başka üye bu talebi iptal edemez
+    # "Borç taleplerim": bekleyenler sunucuda çizilir, not kaçırılır
+    page = client.get(f"/sandik/{sid}/u-borc-talepleri", base_url=BASE_URL).get_data(as_text=True)
+    assert "Talebiniz yöneticiye iletildi" in page  # gönderimden sonraki bildirim
+    assert "2 bekleyen talebiniz var" in page and "1.500 ₺" in page and "3.000 ₺" in page
+    assert "&lt;b&gt;x&lt;/b&gt;" in page and "<b>x</b>" not in page
+    assert "yükümlülük doğurmaz" in page
+    # "Borç iste" ekranı yalnızca sayıyı söyler ve listeye bağlantı verir
+    create_page = client.get(f"/sandik/{sid}/borc-iste", base_url=BASE_URL).get_data(as_text=True)
+    assert "2 bekleyen talebiniz var" in create_page and f"/sandik/{sid}/u-borc-talepleri" in create_page
+
+    cancel_url = f"/sandik/{sid}/u-borc-talepleri/{sent['request']['id']}/iptal"
+    assert cancel_url in page
+    # İptal yalnızca POST; başka üye bu talebi iptal edemez
+    assert client.get(cancel_url, base_url=BASE_URL).status_code == 405
     other = _client(app, world["b"])
-    assert _json(other, _api(sid, f"{sent['request']['id']}/iptal"), {}, _token(other, sid)).status_code == 404
+    assert _form(other, cancel_url, _token(other, sid)).status_code == 404
 
-    assert _json(client, _api(sid, f"{sent['request']['id']}/iptal"), {}, token).get_json()["result"]
+    cancelled = _form(client, cancel_url, token)
+    assert cancelled.status_code == 302 and cancelled.headers["Location"].endswith(f"/sandik/{sid}/u-borc-talepleri")
     with db_session:
         assert DebtRequest[sent["request"]["id"]].status == DebtRequest.STATUS.CANCELLED
+    page = client.get(f"/sandik/{sid}/u-borc-talepleri", base_url=BASE_URL).get_data(as_text=True)
+    assert "Talebiniz iptal edildi" in page and "1 bekleyen talebiniz var" in page
+    assert "Geçmiş talepleriniz" in page and "İptal edildi" in page
 
 
 def test_page_opens_as_chat_and_form_uses_the_same_endpoint(app, world):
@@ -232,6 +251,13 @@ def test_manager_sees_queue_and_approves(app, world):
     with db_session:
         assert DebtRequest[request_id].status == DebtRequest.STATUS.REJECTED
         assert DebtRequest[request_id].resolution_note == "Kasa yok"
+        # Sonuç bildirimi üyeyi "Borç taleplerim"e götürür; ret notu orada görünür
+        from sandik.utils.db_models import Notification
+        notification = Notification.select(lambda n: n.title == "Borç talebiniz reddedildi").first()
+        assert notification.url == f"/sandik/{sid}/u-borc-talepleri"
+        member_id = DebtRequest[request_id].member_ref.web_user_ref.id
+    page = _client(app, member_id).get(f"/sandik/{sid}/u-borc-talepleri", base_url=BASE_URL).get_data(as_text=True)
+    assert "Reddedildi" in page and "Yöneticinin notu: Kasa yok" in page
 
     # Başka sandığın talebi bu sandığın adresinden işlenemez
     assert _form(manager, f"/sandik/{sid}/borc-talepleri/999999/ver", token).status_code == 404
@@ -261,6 +287,34 @@ def test_feature_is_turned_on_and_off_in_sandik_settings(app, world):
     # Yönetici sayfasında ayar paneli yoktur, sandık ayarlarına bağlantı vardır
     page = manager.get(f"/sandik/{sid}/borc-talepleri", base_url=BASE_URL).get_data(as_text=True)
     assert f"/sandik/{sid}/guncelle" in page and "debt-request-settings-form" not in page
+
+
+def test_decorators_load_the_sandik_themselves(app, world):
+    """`debt_request_required` ve `debt_request_enabled_required` tek başına da çalışır (`@sandik_required` taşır)."""
+    from flask import g
+    from sandik.debt_request.requirement import debt_request_enabled_required, debt_request_required
+
+    sid = world["sandik"]
+    with db_session:
+        from sandik.utils.db_models import Member
+        member = Member.get(web_user_ref=world["a"])
+        request = DebtRequest(member_ref=member, amount=Decimal("100"), number_of_installment=1,
+                              needed_date=date.today(), status=DebtRequest.STATUS.WAITING,
+                              created_by_ref=member.web_user_ref)
+        flush()
+        request_id = request.id
+
+    @debt_request_required()
+    def view(sandik_id, request_id):
+        return g.sandik.id, g.debt_request.id
+
+    @debt_request_enabled_required
+    def enabled_view(sandik_id):
+        return g.sandik.id
+
+    with app.test_request_context(), db_session:
+        assert view(sandik_id=sid, request_id=request_id) == (sid, request_id)
+        assert enabled_view(sandik_id=sid) == sid
 
 
 def test_intro_page_is_public(app):

@@ -1408,19 +1408,30 @@ Bunlar `.env` üzerinden **gerçek veritabanına** bağlanır. Çalıştırmadan
 
 Depo kökündeki `TODO.txt` serbest biçimli yapılacaklar listesidir; bilinen eksikler orada.
 
-## Borç talebi (`/sandik/<id>/borc-iste`, `/sandik/<id>/borc-talepleri`)
+## Borç talebi (`/sandik/<id>/u-borc-talepleri`, `/sandik/<id>/borc-iste`, `/sandik/<id>/borc-talepleri`)
 
 Üyeler borç isteğini yöneticiye mesajla yazmak yerine siteden gönderir (tutar → ne zamana lazım → taksit → not);
 yönetici talepler sayfasında kasaya ve sıraya göre öneriyi görür, parayı gönderince "işle" der ve para çıkışı + borç
 sandığa yazılır. Kullanıcılara anlatım: `/borc-talebi-nasil-isler` (`intro/debt_request_page.html`; sandık ayarları,
 "Borç iste" ekranı ve duyuru e-postası buraya bağlantı verir; davranış değişirse bu sayfa da güncellenmelidir).
-PR #77'deki ilk sürüm Muhammed'in incelemesiyle (2026-12) aşağıdaki hâle getirildi.
+PR #77'deki ilk sürüm Muhammed'in incelemesiyle (2026-12) aşağıdaki hâle getirildi; ikinci turdaki beş düzeltmeyi
+(birebir ilişki, sorgularda `is_waiting()`, dekoratörler, sayfa adı, liste/ekleme ayrımı) yazarı uğraştırmamak için
+Claude yaptı.
 
 - Modül `sandik/debt_request/`: `utils.py` (kurallar, sıra, tahmin), `api.py` (`debt_request_api_bp`, üyenin JSON uçları
-  `/api/sandik/<id>/borc-talebi/durum|kontrol|tahmin|gonder|<id>/iptal`), `page.py` (üyenin sayfası yalnızca GET;
-  yöneticinin ver/reddet formları), `forms.py` (`CustomFlaskForm`; ortak `utils/parts/form.html` ile çizilir),
-  `requirement.py` (`debt_request_enabled_required`, sandık kapsamında arayan `debt_request_required(of_member=...)` →
-  `g.debt_request`), `db.py`, `notify.py`.
+  `/api/sandik/<id>/borc-talebi/durum|kontrol|tahmin|gonder`), `page.py` (üyenin iki sayfası, iptal ve yöneticinin
+  ver/reddet formları), `forms.py` (`CustomFlaskForm`; ortak `utils/parts/form.html` ile çizilir), `requirement.py`
+  (`debt_request_enabled_required`, sandık kapsamında arayan `debt_request_required(of_member=...)` → `g.debt_request`;
+  ikisi de sitedeki kayıt dekoratörleri gibi kendi içinde `@sandik_required` taşır, sıraya bağlı değildir), `db.py`,
+  `notify.py`.
+- **Üye tarafında liste ve ekleme ayrı sayfalardır** (sitedeki kurallar / kural ekleme gibi):
+  - **Borç taleplerim** (`debt_requests_of_member_page`, `u-borc-talepleri`; sol menüdeki bağlantı ve sonuç
+    bildirimleri buraya gelir): sunucuda çizilir (`utils.get_member_requests`). Üstte bekleyenler (sıra, tahmin,
+    `utils.waiting_state_text`, dört not, iptal), altta geçmiş (verildi / reddedildi + yöneticinin notu / iptal
+    edildi). İptal `u-borc-talepleri/<id>/iptal`e POST'tur (`dialog-confirm` + `data-method="post"`).
+  - **Borç iste** (`create_debt_request_page`, `borc-iste`): yalnızca sohbet ve form; bekleyen talep varsa üstte
+    "N bekleyen talebiniz var → Borç taleplerim". Talep gönderilince `gonder` ucu bildirim (flash) koyar ve
+    `next_url` döner, ekran "Borç taleplerim"e geçer.
 - Özellik sandık başına açılır: **`Sandik.is_debt_request_enabled`** sütunu (taşıma `0003_borc_talebi`, her sandıkta
   kapalı başlar; ayrı ayar tablosu yoktur). **Ayar "Sandık bilgilerini güncelle" formundadır** (`UpdateSandikForm`,
   `update_sandik_page` → `boolean_fields`); oraya sandık detayındaki "Sandık bilgileri"nin kalem simgesinden gidilir,
@@ -1442,7 +1453,13 @@ PR #77'deki ilk sürüm Muhammed'in incelemesiyle (2026-12) aşağıdaki hâle g
   da aynı üyenin öndeki talebi verilmiş sayılmaz. Talepten sonra limit düşerse limiti aşan talep "limit aşıldı" olur.
   Taksit sayısı 1 ile kuralın verdiği en fazla sayı arasında serbesttir.
 - **Durumlar yalnızca bekliyor / reddedildi / iptal edildi**dir; "verildi"yi `money_transaction_ref` gösterir
-  (`DebtRequest.is_given()`, `is_waiting()`, `status_str()`). O para işlemi silinirse (borç geri alındı) Pony bağı
+  (`DebtRequest.is_given()`, `is_waiting()`, `status_str()`). **"Bekliyor" koşulu sorgularda elle yazılmaz**,
+  `r.is_waiting()` kullanılır (`db.py`, `Sandik.waiting_debt_requests_count`); bu yüzden gövdesi tek ifadedir ve sabiti
+  sınıf adıyla yazar (`DebtRequest.STATUS.WAITING`; Pony `self.STATUS`u SQL'e çeviremez).
+- **Para işlemi ile talep birebirdir**: `DebtRequest.money_transaction_ref = Optional(MoneyTransaction, unique=True)`,
+  karşısı `MoneyTransaction.debt_request_ref`. Sütun talep tablosundadır (UNIQUE); aynı işlem ikinci talebe bağlanamaz
+  (`unique` olmasa Pony eskisinin bağını sessizce boşaltırdı). JSON yedeğinde `MoneyTransaction.debt_request_ref`
+  geri yüklenirken atlanır (`backup/db.py → EXCLUDED_RELATIONS`, `SubReceipt.debt_ref` gibi). O para işlemi silinirse (borç geri alındı) Pony bağı
   kendiliğinden boşaltır ve talep yeniden bekleyenler arasına döner; `transaction/` modülü borç talebini bilmez.
 - Borç türü (planlı/acil) **yoktur** (kullanıcı kaldırttı); bütün talepler tek sıradadır.
 - Sıra kuralı (`utils.py` başındaki açıklama): talep geldiği an değerlendirilir; resmi borç sırası
@@ -1457,10 +1474,9 @@ PR #77'deki ilk sürüm Muhammed'in incelemesiyle (2026-12) aşağıdaki hâle g
   sıra ve "para şu ay birikir" tahmindir, değişebilir; herkes borcu bu ekrandan istemez, yönetici doğrudan da borç
   verebilir; burada söylenenler sandık ya da yönetici için yükümlülük doğurmaz; borç sırasında sizden önde olan biri
   sonradan talep ederse önce o alır.
-- Üye ekranı (`member_page.html`) **her zaman sohbetle açılır**, düğmeyle form görünümüne geçilir (seçim
-  saklanmaz). Form `DebtRequestForm` ile çizilir ama `gonder` ucuna JSON olarak gider; tahmin alanlar değiştikçe
-  `tahmin` ucundan canlı güncellenir. "Bekleyen talepleriniz" listesi ortaktır (her talep için iptal, başlıkta "Yeni
-  talep" düğmesi), dakikada bir yenilenir. Bağlantı kurulamazsa ya da cevap JSON değilse (ör. CSRF 400 sayfası)
+- "Borç iste" ekranı (`create_debt_request_page.html`) **her zaman sohbetle açılır**, düğmeyle form görünümüne geçilir
+  (seçim saklanmaz). Form `DebtRequestForm` ile çizilir ama `gonder` ucuna JSON olarak gider; tahmin alanlar
+  değiştikçe `tahmin` ucundan canlı güncellenir. Bağlantı kurulamazsa ya da cevap JSON değilse (ör. CSRF 400 sayfası)
   "Bağlantı kurulamadı" + "Tekrar dene" çıkar. Metinler "siz" diliyledir. Kasadaki tutar ve önündeki taleplerin
   toplamı üyeye görünebilir (Muhammed: sorun değil); başka üyelerin adı görünmez.
 - Onay, yöneticinin elle para çıkışı girdiği sayfadaki doğrulamayı (`validate_money_transaction_for_expense`) ve

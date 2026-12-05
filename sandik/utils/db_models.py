@@ -50,7 +50,7 @@ class MoneyTransaction(db.Entity):
     logs_set = Set('Log')
     member_ref = Required('Member')
     sub_receipts_set = Set('SubReceipt')
-    debt_requests_set = Set('DebtRequest')
+    debt_request_ref = Optional('DebtRequest')  # bu para çıkışıyla karşılanan borç talebi (birebir)
 
     class TYPE:
         REVENUE = 0  # sandık geliri
@@ -888,9 +888,7 @@ class Sandik(db.Entity):
         return self.members_set.filter(lambda m: m.is_active)
 
     def waiting_debt_requests_count(self):
-        return select(r for r in DebtRequest
-                      if r.member_ref.sandik_ref == self and r.status == DebtRequest.STATUS.WAITING
-                      and r.money_transaction_ref is None).count()
+        return select(r for r in DebtRequest if r.member_ref.sandik_ref == self and r.is_waiting()).count()
 
     def get_shares(self, all_shares=False, is_active=True):
         if all_shares:
@@ -1570,7 +1568,9 @@ class DebtRequest(db.Entity):
     # Talebi karşılayan para çıkışı. **Doluysa talep verilmiştir**; ayrı bir "verildi" durumu yoktur. Para işlemi
     # silinirse Pony bu alanı kendiliğinden boşaltır ve talep yeniden bekler (Muhammed istedi, PR #77: böylece
     # `transaction` modülü borç talebini bilmek zorunda kalmaz). `resolved_*` alanları bekleyen talepte anlamsızdır.
-    money_transaction_ref = Optional(MoneyTransaction)
+    # İlişki birebirdir: bir para işlemi yalnızca bir talebi karşılar. `unique=True` sütunu veritabanında UNIQUE yapar;
+    # olmasa Pony aynı işlemi ikinci talebe bağlarken birincinin bağını sessizce boşaltırdı.
+    money_transaction_ref = Optional(MoneyTransaction, unique=True)
 
     class STATUS:
         WAITING = 1  # bekliyor; `money_transaction_ref` doluysa verildi
@@ -1589,7 +1589,9 @@ class DebtRequest(db.Entity):
         return self.money_transaction_ref is not None
 
     def is_waiting(self):
-        return self.status == self.STATUS.WAITING and not self.is_given()
+        # Sorgularda da kullanılır (`select(r for r in DebtRequest if r.is_waiting())`): Pony gövdeyi SQL'e çevirir,
+        # bu yüzden tek ifade kalmalı ve sabit sınıf adıyla yazılmalı (`self.STATUS` çevrilemiyor).
+        return self.status == DebtRequest.STATUS.WAITING and not self.is_given()
 
     def status_str(self):
         return self.GIVEN_STR if self.is_given() else self.STATUS.strings.get(self.status, "?")

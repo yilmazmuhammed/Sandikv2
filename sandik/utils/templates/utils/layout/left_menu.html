@@ -102,9 +102,9 @@
               </li>
               {% if g.sandik.is_debt_request_enabled %}
               <li id="member-debt-request-dropdown">
-                <a href="{{ url_for('debt_request_page_bp.member_page', sandik_id=g.sandik.id) }}">
+                <a href="{{ url_for('debt_request_page_bp.debt_requests_of_member_page', sandik_id=g.sandik.id) }}">
                   <i class="fa-solid fa-comments"></i>
-                  <span>Borç iste</span>
+                  <span>Borç taleplerim</span>
                 </a>
               </li>
               {% endif %}

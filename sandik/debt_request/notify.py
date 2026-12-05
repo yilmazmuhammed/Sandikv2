@@ -45,4 +45,4 @@ def resolved(request: DebtRequest):
         if request.resolution_note:
             text += f" Not: {request.resolution_note}"
     general_db.create_notification(to_web_user=web_user, title=title, text=text,
-                                   url=url_for("debt_request_page_bp.member_page", sandik_id=sandik.id))
+                                   url=url_for("debt_request_page_bp.debt_requests_of_member_page", sandik_id=sandik.id))
