@@ -326,3 +326,27 @@ def test_json_backup_keeps_the_request_transaction_link():
     with db_session:
         backup_utils.restore_database(old_backup)
         assert DebtRequest[request_id].money_transaction_ref.id == money_transaction_id
+
+
+@db_session
+def test_this_months_payment_is_not_overdue():
+    """Bu ayın ödenmemiş aidatı "vadesi geçmiş" değildir; geçen ayınki öyledir, işleme konmamış para düşülür
+    (Muhammed fark etti, 2026-12: ayın ödemesini henüz yapmamış üyeye "vadesi geçmiş ödemeniz görünüyor" deniyordu)."""
+    admin, sandik = setup_sandik()
+    member = add_member(sandik, admin, paid=None)
+    share = member.shares_set.select().first()
+    factories.make_contribution(share=share, term=period_utils.current_period(), created_by=admin,
+                                amount=Decimal("250"))
+    flush()
+    assert transaction_utils.sum_of_unpaid_and_due_payments(whose=member) == Decimal("250")
+    assert utils.overdue_amount(member) == Decimal("0")
+    assert utils.get_member_overview(member)["overdue_amount"] == Decimal("0")
+
+    factories.make_contribution(share=share, term=period_utils.previous_period(), created_by=admin,
+                                amount=Decimal("250"))
+    flush()
+    assert utils.overdue_amount(member) == Decimal("250")
+
+    factories.make_money_transaction(member=member, amount=Decimal("100"), created_by=admin)
+    flush()
+    assert utils.overdue_amount(member) == Decimal("150")

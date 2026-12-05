@@ -27,7 +27,7 @@ from pony.orm import select
 from sandik.debt_request import db
 from sandik.debt_request.exceptions import DebtRequestIsNotWaiting, InvalidDebtRequest
 from sandik.sandik.exceptions import NoValidRuleFound
-from sandik.transaction import utils as transaction_utils
+from sandik.transaction import db as transaction_db, utils as transaction_utils
 from sandik.utils import period as period_utils, sandik_preferences
 from sandik.utils.db_models import DebtRequest, Installment, MoneyTransaction
 
@@ -81,6 +81,22 @@ def limit_state(member):
     return max_amount, None
 
 
+def overdue_amount(member):
+    """Üyenin **vadesi geçmiş** ödemesi: geçmiş aylardan kalan ödenmemiş aidat ve taksitler, işleme konmamış parası
+    düşülerek (o para önce en eski ödemelere gider). Bu ayın ödemesi vadesi geçmiş sayılmaz; ay içinde ödenir.
+
+    `sum_of_unpaid_and_due_payments` bu ayı da sayar; eskiden o kullanılıyordu ve ayın ödemesini henüz yapmamış
+    üyeye "vadesi geçmiş ödemeniz görünüyor" deniyordu (Muhammed fark etti, 2026-12).
+    """
+    this_term = period_utils.current_period()
+    past = Decimal(0)
+    for payment in list(transaction_db.get_unpaid_and_due_contributions(whose=member)) + \
+            list(transaction_db.get_unpaid_and_due_installments(whose=member)):
+        if payment.term < this_term:
+            past += payment.get_unpaid_amount()
+    return max(Decimal(0), past - (member.total_of_undistributed_amount() or Decimal(0)))
+
+
 def get_member_overview(member, today=None):
     """Ekranın açılışında üyeye gösterilecek durum: ne kadar isteyebilir, bekleyen talepleri neler?
 
@@ -95,7 +111,7 @@ def get_member_overview(member, today=None):
         "currency_symbol": sandik.currency_symbol(),
         "max_amount": None,
         "block_reason": None,
-        "overdue_amount": transaction_utils.sum_of_unpaid_and_due_payments(whose=member),
+        "overdue_amount": overdue_amount(member),
         "waiting_count": 0,
         "today": today,
     }
