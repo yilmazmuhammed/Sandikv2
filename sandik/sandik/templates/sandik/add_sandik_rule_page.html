@@ -1,65 +1,596 @@
-{% extends "utils/form_layout.html" %}
+{% extends "utils/layout.html" %}
+{#
+  Kural ekleme ve düzenleme sayfası (ikisi aynı şablonu kullanır; düzenlemede `sandik_rule` doludur).
 
-{% block js_block2 %}
+  Form alanları (`type`, `condition_formula`, `value_formula`) ortak `utils/parts/form.html` ile değil
+  elle çizilir: tür kart olarak seçilir, formüllerin altında yalnızca o türde geçerli değişkenler
+  düğme olarak durur, yazılan formül canlı olarak türkçe okunur ve örnek değerlerle denenir.
+  Asıl doğrulama yine sunucudadır (`SandikRuleFormulaValidator`, `check_rule_variables_for_type`);
+  buradaki hesap yalnızca yol göstermek içindir.
+#}
+
+{% set rule_type_info = {
+  SandikRule.TYPE.MAX_AMOUNT_OF_DEBT: {
+    "title": "En fazla borç",
+    "icon": "fa-solid fa-hand-holding-dollar",
+    "description": "Bir hissenin alabileceği en yüksek borç tutarı.",
+    "value_label": "Alınabilecek en fazla borç",
+    "value_is_money": True,
+    "examples": [
+      {"title": "Ödediği aidatın 3 katı", "condition": "", "value": "{hisse_toplam_aidat}*3"},
+      {"title": "Yeni üye ilk 3 ay borç alamasın", "condition": "{uyelik_ay}<3", "value": "0"},
+      {"title": "Aidatın 2 katı, ama 6 aydan sonra", "condition": "{uyelik_ay}>=6", "value": "{hisse_toplam_aidat}*2"},
+    ],
+  },
+  SandikRule.TYPE.MAX_NUMBER_OF_INSTALLMENT: {
+    "title": "En fazla taksit",
+    "icon": "fa-solid fa-calendar-days",
+    "description": "Alınan borcun tutarına göre en fazla kaç taksitte ödenebileceği.",
+    "value_label": "En fazla taksit sayısı",
+    "value_is_money": False,
+    "value_unit": "taksit",
+    "examples": [
+      {"title": "10.000'e kadar olan borç en fazla 5 taksit", "condition": "{borc-miktari}<=10000", "value": "5"},
+      {"title": "Diğer borçlar en fazla 10 taksit", "condition": "", "value": "10"},
+    ],
+  },
+  SandikRule.TYPE.MAX_NUMBER_OF_SHARE: {
+    "title": "En fazla hisse",
+    "icon": "fa-solid fa-layer-group",
+    "description": "Bir üyenin açabileceği en fazla hisse sayısı.",
+    "value_label": "En fazla hisse sayısı",
+    "value_is_money": False,
+    "value_unit": "hisse",
+    "examples": [
+      {"title": "Herkes en fazla 2 hisse", "condition": "", "value": "2"},
+    ],
+  },
+} %}
+{% set form = page_info.form %}
+{% set is_edit = sandik_rule is not none %}
+{% set selected_type = (form.type.data or "")|string %}
+
+{% block css_block %}
+<style>
+  .rule-editor { max-width: 760px; margin: 0 auto; }
+  .rule-editor .step { background: #fff; border: 1px solid #dee5e7; border-radius: 6px; padding: 16px; margin-bottom: 14px; }
+  .rule-editor .step-title { font-size: 16px; font-weight: 600; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+  .rule-editor .step-no { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 26px; width: 26px; height: 26px;
+                          border-radius: 50%; background: #23b7e5; color: #fff; font-size: 13px; }
+  .rule-editor .step-help { color: #6b7780; margin: 0 0 12px 34px; font-size: 13px; }
+  .rule-editor .intro { background: #f0f9fd; border: 1px solid #c8e9f6; border-radius: 6px; padding: 12px 14px; margin-bottom: 14px; font-size: 13px; color: #3a4a55; }
+  .rule-editor .intro b { color: #1c6f8f; }
+
+  /* Tür kartları */
+  .rule-editor .type-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .rule-editor .type-card { position: relative; display: block; margin: 0; border: 2px solid #dee5e7; border-radius: 6px; padding: 12px; cursor: pointer;
+                            font-weight: normal; transition: border-color .15s, background .15s; }
+  .rule-editor .type-card input { position: absolute; opacity: 0; pointer-events: none; }
+  .rule-editor .type-card i { font-size: 20px; color: #23b7e5; }
+  .rule-editor .type-card .t { display: block; font-weight: 600; margin: 6px 0 2px; color: #333; }
+  .rule-editor .type-card .d { display: block; font-size: 12px; color: #6b7780; line-height: 1.4; }
+  .rule-editor .type-card:hover { border-color: #9fdcf0; }
+  .rule-editor .type-card.selected { border-color: #23b7e5; background: #f0f9fd; }
+  .rule-editor .type-card.selected::after { content: "\2713"; position: absolute; top: 8px; right: 10px; color: #23b7e5; font-weight: 700; }
+  .rule-editor .type-card.disabled { cursor: default; }
+
+  /* Koşul seçimi */
+  .rule-editor .choice { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .rule-editor .choice label { flex: 1 1 200px; margin: 0; border: 2px solid #dee5e7; border-radius: 6px; padding: 9px 12px; cursor: pointer; font-weight: normal; }
+  .rule-editor .choice label.selected { border-color: #23b7e5; background: #f0f9fd; }
+  .rule-editor .choice input { margin-right: 6px; }
+
+  /* Formül alanı */
+  .rule-editor .formula-input { font-family: SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; height: 42px; }
+  .rule-editor .chips { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .rule-editor .chips .chip-label { font-size: 12px; color: #6b7780; width: 100%; margin-top: 2px; }
+  .rule-editor .chip { border: 1px solid #c8e9f6; background: #f0f9fd; color: #1c6f8f; border-radius: 14px; padding: 4px 11px; font-size: 13px; line-height: 1.4; }
+  .rule-editor .chip.op { min-width: 38px; font-family: SFMono-Regular, Menlo, Consolas, monospace; background: #f6f8f8; border-color: #dee5e7; color: #333; }
+  .rule-editor .chip:active { transform: translateY(1px); }
+  .rule-editor .reading { margin-top: 8px; font-size: 13px; padding: 7px 10px; border-radius: 4px; background: #f6f8f8; color: #3a4a55; min-height: 34px; }
+  .rule-editor .reading.error { background: #fdf1f1; color: #b52b27; }
+  .rule-editor .reading .var { background: #e3f4fb; color: #1c6f8f; border-radius: 3px; padding: 0 4px; white-space: nowrap; }
+
+  /* Örnekler */
+  .rule-editor .examples { display: flex; flex-wrap: wrap; gap: 6px; }
+  .rule-editor .example { border: 1px dashed #9fdcf0; background: #fff; color: #1c6f8f; border-radius: 4px; padding: 6px 10px; font-size: 13px; text-align: left; }
+  .rule-editor .example:hover { background: #f0f9fd; }
+
+  /* Özet ve deneme */
+  .rule-editor .summary { font-size: 15px; line-height: 1.55; padding: 12px 14px; border-left: 4px solid #23b7e5; background: #f0f9fd; border-radius: 0 4px 4px 0; }
+  .rule-editor .try-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-top: 12px; }
+  .rule-editor .try-grid label { font-weight: normal; font-size: 12px; color: #6b7780; margin-bottom: 3px; }
+  .rule-editor .try-result { margin-top: 10px; font-size: 14px; padding: 9px 12px; border-radius: 4px; }
+  .rule-editor .try-result.ok { background: #eef8ee; color: #2c6b2f; }
+  .rule-editor .try-result.skip { background: #fcf8e3; color: #7a5d12; }
+
+  /* Sıra */
+  .rule-editor .order-list { list-style: none; padding: 0; margin: 0; }
+  .rule-editor .order-list li { display: flex; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #eef1f2; font-size: 13px; }
+  .rule-editor .order-list li:last-child { border-bottom: 0; }
+  .rule-editor .order-list .n { flex: 0 0 22px; font-weight: 600; color: #6b7780; }
+  .rule-editor .order-list li.new { background: #f0f9fd; border-radius: 4px; }
+  .rule-editor .order-list li.dead { opacity: .55; }
+  .rule-editor .warn { margin-top: 10px; font-size: 13px; padding: 9px 12px; border-radius: 4px; background: #fcf8e3; color: #7a5d12; }
+
+  .rule-editor .actions { display: flex; gap: 10px; justify-content: flex-end; margin-bottom: 30px; }
+  .rule-editor .server-errors ul { margin: 0; padding-left: 18px; }
+
+  @media (max-width: 767px) {
+    .rule-editor .step { padding: 13px; }
+    .rule-editor .step-help { margin-left: 0; }
+    .rule-editor .type-cards { grid-template-columns: 1fr; gap: 8px; }
+    .rule-editor .type-card { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+    .rule-editor .type-card i { flex: 0 0 24px; text-align: center; }
+    .rule-editor .type-card .t { margin: 0; }
+    .rule-editor .actions { flex-direction: column-reverse; }
+    .rule-editor .actions .btn { width: 100%; }
+    .rule-editor .chip { padding: 6px 12px; }
+  }
+</style>
+{% endblock %}
+
+{% block content_block %}
+  {{ macros.page_header(page_info.title) }}
+  <div class="wrapper-md">
+  <div class="rule-editor">
+
+    <div class="intro">
+      Kurallar, bir hissenin alabileceği borcu, borcun taksit sayısını ve açılabilecek hisse sayısını belirler.
+      Aynı türden birden fazla kural varsa <b>sırayla denenir</b>; <b>koşulu sağlanan ilk kuralın değeri</b> kullanılır.
+    </div>
+
+    {% set server_errors = get_flashed_messages(category_filter=["error", "danger"]) + form.get_all_errors() %}
+    {% if server_errors %}
+      <div class="alert alert-danger server-errors" role="alert">
+        <ul>{% for error in server_errors %}<li>{{ error|flash_message }}</li>{% endfor %}</ul>
+      </div>
+    {% endif %}
+
+    {{ form.open|safe }}
+      {{ form.csrf_token }}
+
+      <!-- 1. Tür -->
+      <div class="step">
+        <div class="step-title"><span class="step-no">1</span> Ne için bir kural?</div>
+        <p class="step-help">{% if is_edit %}Kuralın türü değiştirilemez; başka türde bir kural için yeni kural ekleyin.{% else %}Kuralın neyi sınırlayacağını seçin.{% endif %}</p>
+        <div class="type-cards">
+          {% for key, info in rule_type_info.items() %}
+            {% if not is_edit or selected_type == key|string %}
+            <label class="type-card{% if selected_type == key|string %} selected{% endif %}{% if is_edit %} disabled{% endif %}">
+              <input type="radio" name="type" value="{{ key }}" {% if selected_type == key|string %}checked{% endif %}>
+              <i class="{{ info.icon }}"></i>
+              <span><span class="t">{{ info.title }}</span><span class="d">{{ info.description }}</span></span>
+            </label>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+
+      <div id="rule-body" {% if not selected_type %}style="display:none"{% endif %}>
+
+        <!-- Hazır örnekler -->
+        {% if not is_edit %}
+        <div class="step" id="examples-step">
+          <div class="step-title"><span class="step-no"><i class="fa-solid fa-wand-magic-sparkles" style="font-size:12px"></i></span> Hazır örnekler</div>
+          <p class="step-help">Birine dokunursanız aşağıdaki alanlar doldurulur; sonra istediğiniz gibi değiştirebilirsiniz.</p>
+          {% for key, info in rule_type_info.items() %}
+            <div class="examples" data-type="{{ key }}" style="display:none">
+              {% for ex in info.examples %}
+                <button type="button" class="example" data-condition="{{ ex.condition }}" data-value="{{ ex.value }}">{{ ex.title }}</button>
+              {% endfor %}
+            </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- 2. Koşul -->
+        <div class="step">
+          <div class="step-title"><span class="step-no">2</span> Kural ne zaman geçerli olsun?</div>
+          <p class="step-help">Koşulsuz kural her zaman geçerlidir; genellikle listenin en altında "diğer bütün durumlar" için kullanılır.</p>
+          <div class="choice">
+            <label id="cond-always-label"><input type="radio" name="condition_mode" value="always"> Her zaman</label>
+            <label id="cond-when-label"><input type="radio" name="condition_mode" value="when"> Yalnızca bir koşul sağlanınca</label>
+          </div>
+          <div id="condition-box">
+            {{ form.condition_formula(class="form-control formula-input", placeholder="Örnek: {uyelik_ay}<3", autocomplete="off", autocapitalize="off", spellcheck="false") }}
+            <div class="chips" data-target="condition_formula">
+              <span class="chip-label">Değişken ekle:</span>
+              <span class="var-chips"></span>
+              <span class="chip-label">İşaret ekle:</span>
+              {% for op in SandikRule.COMPARISON_OPERATOR.strings.keys() %}<button type="button" class="chip op" data-insert="{{ op }}">{{ op }}</button>{% endfor %}
+              {% for op in SandikRule.ARITHMETIC_OPERATOR.strings.keys() %}<button type="button" class="chip op" data-insert="{{ op }}">{{ op }}</button>{% endfor %}
+            </div>
+            <div class="reading" id="condition-reading"></div>
+          </div>
+        </div>
+
+        <!-- 3. Değer -->
+        <div class="step">
+          <div class="step-title"><span class="step-no">3</span> <span id="value-title">Değer ne olsun?</span></div>
+          <p class="step-help" id="value-help">Bir sayı yazın ya da değişkenlerle hesaplatın (ör. ödenen aidatın 3 katı).</p>
+          {{ form.value_formula(class="form-control formula-input", placeholder="Örnek: {hisse_toplam_aidat}*3", autocomplete="off", autocapitalize="off", spellcheck="false") }}
+          <div class="chips" data-target="value_formula">
+            <span class="chip-label var-chip-label">Değişken ekle:</span>
+            <span class="var-chips"></span>
+            <span class="chip-label">İşaret ekle:</span>
+            {% for op in SandikRule.ARITHMETIC_OPERATOR.strings.keys() %}<button type="button" class="chip op" data-insert="{{ op }}">{{ op }}</button>{% endfor %}
+          </div>
+          <div class="reading" id="value-reading"></div>
+        </div>
+
+        <!-- 4. Özet + deneme -->
+        <div class="step">
+          <div class="step-title"><span class="step-no">4</span> Kontrol edin</div>
+          <div class="summary" id="summary"></div>
+          <div id="try-box">
+            <div class="try-grid" id="try-inputs"></div>
+            <div class="try-result" id="try-result" style="display:none"></div>
+          </div>
+        </div>
+
+        <!-- 5. Sıra -->
+        <div class="step">
+          <div class="step-title"><span class="step-no">5</span> Kuralların sırası</div>
+          <p class="step-help">{% if is_edit %}Kural yerinde kalır.{% else %}Yeni kural listenin sonuna eklenir.{% endif %} Sırayı kaydettikten sonra kurallar sayfasındaki oklarla değiştirebilirsiniz.</p>
+          <ol class="order-list" id="order-list"></ol>
+          <div class="warn" id="order-warning" style="display:none"></div>
+        </div>
+
+        <div class="actions">
+          <a class="btn btn-default" href="{{ url_for('sandik_page_bp.sandik_rules_page', sandik_id=g.sandik.id) }}">Vazgeç</a>
+          <button type="submit" name="submit" value="Gönder" class="btn btn-primary">
+            <i class="fa-solid fa-check"></i> {% if is_edit %}Değişiklikleri kaydet{% else %}Kuralı kaydet{% endif %}
+          </button>
+        </div>
+      </div>
+    {{ form.close|safe }}
+  </div>
+  </div>
+{% endblock %}
+
+{% block js_block %}
 <script>
-  let activeElement = null;
-  function add_text_to_cursor(text){
+(function () {
+  "use strict";
 
-    if(activeElement != null && activeElement.tagName == "INPUT"){
-      let selectionStart = activeElement.selectionStart;
-      let newCursorPosition = selectionStart + text.length;
-      let stringBeforeCursor = activeElement.value.substring(0, selectionStart);
-      let stringAfterCursor = activeElement.value.substring(activeElement.selectionEnd);
-      activeElement.value = stringBeforeCursor + text + stringAfterCursor;
-      activeElement.focus();
-      activeElement.setSelectionRange(newCursorPosition, newCursorPosition);
+  const TYPES = {
+    {% for key, info in rule_type_info.items() %}
+    "{{ key }}": {
+      valueLabel: {{ info.value_label|tojson }},
+      valueIsMoney: {{ info.value_is_money|tojson }},
+      valueUnit: {{ (info.value_unit or "")|tojson }},
+      variables: {{ SandikRule.variables_of_type(key)|list|tojson }},
+    },
+    {% endfor %}
+  };
+  const VARIABLE_NAMES = {{ SandikRule.FORMULA_VARIABLE.strings|tojson }};
+  const VARIABLE_SAMPLES = {"uye_toplam_aidat": 12000, "hisse_toplam_aidat": 12000, "uyelik_ay": 2, "borc-miktari": 15000};
+  const VARIABLE_IS_MONEY = {"uye_toplam_aidat": true, "hisse_toplam_aidat": true, "borc-miktari": true};
+  const EXISTING_RULES = {{ existing_rules|tojson }};
+  const EDITED_RULE_ORDER = {{ (sandik_rule.order if sandik_rule else none)|tojson }};
+  const COMPARISON_WORDS = {
+    "<": "değerinden küçükse", "<=": "değerinden küçük ya da ona eşitse", "==": "değerine eşitse",
+    ">=": "değerinden büyük ya da ona eşitse", ">": "değerinden büyükse",
+  };
+
+  const form = document.getElementById("form");
+  const conditionInput = document.getElementById("condition_formula");
+  const valueInput = document.getElementById("value_formula");
+  const body = document.getElementById("rule-body");
+  let lastFocused = valueInput;
+
+  function selectedType() {
+    const r = form.querySelector('input[name="type"]:checked');
+    return r ? r.value : "";
+  }
+  function conditionMode() {
+    const r = form.querySelector('input[name="condition_mode"]:checked');
+    return r ? r.value : "always";
+  }
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  }
+  function formatNumber(n) {
+    if (!isFinite(n)) return "sonsuz";
+    return n.toLocaleString("tr-TR", {maximumFractionDigits: 2});
+  }
+
+  /* ---------------- Formül: parçalama, okuma ve hesaplama (sunucudaki kurallarla aynı işaretler) ---------------- */
+  function tokenize(text) {
+    const s = text.replace(/\s+/g, "");
+    const tokens = [];
+    let i = 0;
+    while (i < s.length) {
+      const c = s[i];
+      if (c === "{") {
+        const end = s.indexOf("}", i);
+        if (end < 0) throw new Error("Bir değişkenin kapanış parantezi } eksik.");
+        tokens.push({kind: "var", name: s.slice(i + 1, end)});
+        i = end + 1;
+        continue;
+      }
+      const num = /^\d+(?:[.,]\d+)?/.exec(s.slice(i));
+      if (num) {
+        tokens.push({kind: "num", value: parseFloat(num[0].replace(",", "."))});
+        i += num[0].length;
+        continue;
+      }
+      const two = s.slice(i, i + 2);
+      if (["<=", ">=", "=="].includes(two)) { tokens.push({kind: "cmp", op: two}); i += 2; continue; }
+      if (c === "<" || c === ">") { tokens.push({kind: "cmp", op: c}); i += 1; continue; }
+      if ("+-*/".includes(c)) {
+        if ((c === "*" || c === "/") && s[i + 1] === c) throw new Error(`"${c}${c}" kullanılamaz.`);
+        tokens.push({kind: "op", op: c}); i += 1; continue;
+      }
+      throw new Error(`"${c}" karakteri kullanılamaz. Yalnızca sayı, değişken ve işaretler yazılabilir.`);
+    }
+    return tokens;
+  }
+
+  /** Değişkenlere verilen değerlerle hesaplar; karşılaştırma 1/0 döner. Hatalı formülde Error atar. */
+  function evaluate(tokens, values) {
+    let pos = 0;
+    const peek = () => tokens[pos];
+    function unary() {
+      const t = tokens[pos++];
+      if (!t) throw new Error("Formül eksik: sonunda bir sayı ya da değişken olmalı.");
+      if (t.kind === "op" && (t.op === "-" || t.op === "+")) { const v = unary(); return t.op === "-" ? -v : v; }
+      if (t.kind === "num") return t.value;
+      if (t.kind === "var") return values[t.name];
+      throw new Error(`Formül eksik: "${t.op}" işaretinden önce bir sayı ya da değişken olmalı.`);
+    }
+    function term() {
+      let v = unary();
+      while (peek() && peek().kind === "op" && (peek().op === "*" || peek().op === "/")) {
+        const op = tokens[pos++].op; const r = unary();
+        v = op === "*" ? v * r : v / r;
+      }
+      return v;
+    }
+    function expr() {
+      let v = term();
+      while (peek() && peek().kind === "op" && (peek().op === "+" || peek().op === "-")) {
+        const op = tokens[pos++].op; const r = term();
+        v = op === "+" ? v + r : v - r;
+      }
+      return v;
+    }
+    const left = expr();
+    if (peek() && peek().kind === "cmp") {
+      const op = tokens[pos++].op; const right = expr();
+      if (pos < tokens.length) throw new Error("Koşulda yalnızca bir karşılaştırma işareti olabilir.");
+      return {"<": left < right, "<=": left <= right, "==": left === right, ">=": left >= right, ">": left > right}[op] ? 1 : 0;
+    }
+    if (pos < tokens.length) throw new Error("Formül hatalı yazılmış.");
+    return left;
+  }
+
+  function readTokens(tokens) {
+    return tokens.map(t => {
+      if (t.kind === "var") return `<span class="var">${escapeHtml(VARIABLE_NAMES[t.name] || t.name)}</span>`;
+      if (t.kind === "num") return formatNumber(t.value);
+      if (t.kind === "op") return {"*": "×", "/": "÷", "+": "+", "-": "−"}[t.op];
+      return t.op;
+    }).join(" ");
+  }
+
+  /** Formülü denetler ve okunuşunu döndürür: {ok, html, error, tokens, comparison}. */
+  function analyse(text, isCondition, type) {
+    if (!text.trim()) return {ok: true, empty: true, tokens: []};
+    let tokens;
+    try { tokens = tokenize(text); } catch (e) { return {ok: false, error: e.message}; }
+    const allowed = (TYPES[type] || {}).variables || [];
+    for (const t of tokens) {
+      if (t.kind !== "var") continue;
+      if (!(t.name in VARIABLE_NAMES)) return {ok: false, error: `{${t.name}} diye bir değişken yok.`};
+      if (!allowed.includes(t.name)) {
+        return {ok: false, error: allowed.length
+          ? `"${VARIABLE_NAMES[t.name]}" bu kural türünde kullanılamaz.`
+          : "Bu kural türünde değişken kullanılamaz, yalnızca sayı yazın."};
+      }
+    }
+    const cmpIndex = tokens.findIndex(t => t.kind === "cmp");
+    if (!isCondition && cmpIndex >= 0) return {ok: false, error: "Değerde karşılaştırma işareti (<, >, ==) olamaz."};
+    if (isCondition && cmpIndex < 0) return {ok: false, error: "Koşulda bir karşılaştırma işareti olmalı (ör. <, >=)."};
+    const probe = {};
+    Object.keys(VARIABLE_NAMES).forEach(k => probe[k] = 1);
+    try { evaluate(tokens, probe); } catch (e) { return {ok: false, error: e.message}; }
+
+    let html;
+    if (isCondition) {
+      const left = tokens.slice(0, cmpIndex), right = tokens.slice(cmpIndex + 1);
+      html = `Eğer ${readTokens(left)}, ${readTokens(right)} ${COMPARISON_WORDS[tokens[cmpIndex].op]}`;
+    } else {
+      html = readTokens(tokens);
+    }
+    return {ok: true, html: html, tokens: tokens};
+  }
+
+  function describeValue(type, valueHtml) {
+    const info = TYPES[type];
+    if (!info) return "";
+    const unit = info.valueIsMoney ? "" : ` ${info.valueUnit}`;
+    return `${escapeHtml(info.valueLabel.toLowerCase())}: <b>${valueHtml}${unit}</b>`;
+  }
+
+  function formatResult(type, n) {
+    const info = TYPES[type];
+    if (info.valueIsMoney) return typeof formatMoneyWithSymbol === "function" ? formatMoneyWithSymbol(n) : formatNumber(n);
+    return `${formatNumber(Math.floor(n))} ${info.valueUnit}`;
+  }
+
+  function ruleSentence(type, condition, value) {
+    const c = analyse(condition, true, type), v = analyse(value, false, type);
+    const valueText = v.ok && !v.empty ? v.html : escapeHtml(value);
+    if (!condition.trim()) return `Her zaman → ${describeValue(type, valueText)}`;
+    const condText = c.ok ? c.html : escapeHtml(condition);
+    return `${condText} → ${describeValue(type, valueText)}`;
+  }
+
+  /* ---------------- Ekranı güncelleme ---------------- */
+  function renderVariableChips(type) {
+    const vars = (TYPES[type] || {}).variables || [];
+    form.querySelectorAll(".var-chips").forEach(box => {
+      box.innerHTML = vars.length
+        ? vars.map(v => `<button type="button" class="chip" data-insert="{${escapeHtml(v)}}">${escapeHtml(VARIABLE_NAMES[v])}</button>`).join(" ")
+        : `<span class="text-muted" style="font-size:12px">Bu kural türünde değişken yok, yalnızca sayı yazılır.</span>`;
+    });
+  }
+
+  function renderReading(id, result, emptyText) {
+    const el = document.getElementById(id);
+    el.classList.toggle("error", !result.ok);
+    if (!result.ok) el.innerHTML = `<i class="fa-solid fa-circle-exclamation"></i> ${escapeHtml(result.error)}`;
+    else if (result.empty) el.innerHTML = `<span class="text-muted">${emptyText}</span>`;
+    else el.innerHTML = `<i class="fa-regular fa-eye"></i> ${result.html}`;
+  }
+
+  function renderTry(type, cond, val) {
+    const box = document.getElementById("try-inputs");
+    const result = document.getElementById("try-result");
+    const used = new Set();
+    [cond, val].forEach(r => (r.tokens || []).forEach(t => t.kind === "var" && used.add(t.name)));
+    // Aynı değeri taşıyan iki aidat değişkeni tek kutuda sorulur.
+    const fields = [...used].map(n => n === "uye_toplam_aidat" ? "hisse_toplam_aidat" : n).filter((n, i, a) => a.indexOf(n) === i);
+
+    const current = {};
+    box.querySelectorAll("input").forEach(inp => current[inp.dataset.var] = inp.value);
+    box.innerHTML = fields.map(n => `
+      <div><label for="try-${escapeHtml(n)}">${escapeHtml(VARIABLE_NAMES[n])}</label>
+      <input class="form-control" type="number" step="any" id="try-${escapeHtml(n)}" data-var="${escapeHtml(n)}"
+             value="${escapeHtml(current[n] !== undefined ? current[n] : VARIABLE_SAMPLES[n])}"></div>`).join("");
+    if (fields.length) box.insertAdjacentHTML("afterbegin",
+      `<div style="grid-column:1/-1;font-size:13px;color:#6b7780"><i class="fa-solid fa-flask"></i> Örnek bir değer yazıp sonucu görün:</div>`);
+
+    if (!cond.ok || !val.ok || val.empty) { result.style.display = "none"; return; }
+    const values = {};
+    box.querySelectorAll("input").forEach(inp => values[inp.dataset.var] = parseFloat(inp.value) || 0);
+    values["uye_toplam_aidat"] = values["hisse_toplam_aidat"];
+    const applies = cond.empty ? true : evaluate(cond.tokens, values) === 1;
+    if (!fields.length) { result.style.display = "none"; return; }
+    result.style.display = "";
+    result.className = "try-result " + (applies ? "ok" : "skip");
+    result.innerHTML = applies
+      ? `<i class="fa-solid fa-check"></i> Kural geçerli. ${escapeHtml(TYPES[type].valueLabel)}: <b>${escapeHtml(formatResult(type, evaluate(val.tokens, values)))}</b>`
+      : `<i class="fa-solid fa-arrow-down"></i> Koşul sağlanmıyor; bu durumda sıradaki kurala bakılır.`;
+  }
+
+  function renderOrder(type, conditionText, valueText) {
+    const list = document.getElementById("order-list");
+    const warning = document.getElementById("order-warning");
+    const rules = (EXISTING_RULES[type] || []).map(r => ({...r}));
+    const mine = {condition: conditionText, value: valueText, isNew: true};
+    if (EDITED_RULE_ORDER === null) {
+      rules.push(mine);
+    } else {
+      let idx = rules.findIndex(r => r.order > EDITED_RULE_ORDER);
+      rules.splice(idx < 0 ? rules.length : idx, 0, mine);
+    }
+    const blocker = rules.findIndex(r => !r.condition.trim());
+    list.innerHTML = rules.map((r, i) => `
+      <li class="${r.isNew ? "new" : ""}${blocker >= 0 && i > blocker ? " dead" : ""}">
+        <span class="n">${i + 1}.</span>
+        <span>${r.isNew ? `<b>${EDITED_RULE_ORDER === null ? "Yeni kural" : "Bu kural"}:</b> ` : ""}${ruleSentence(type, r.condition, r.value)}</span>
+      </li>`).join("");
+
+    const myIndex = rules.indexOf(mine);
+    if (blocker >= 0 && blocker < myIndex) {
+      warning.style.display = "";
+      warning.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> ${blocker + 1}. kural koşulsuz olduğu için ondan sonraki kurallara hiç bakılmaz.
+        Kaydettikten sonra bu kuralı kurallar sayfasından yukarı taşıyın.`;
+    } else if (blocker < 0) {
+      warning.style.display = "";
+      warning.innerHTML = `<i class="fa-solid fa-circle-info"></i> Hiçbir kuralın koşulu sağlanmazsa işlem yapılamaz.
+        "Diğer bütün durumlar" için en alta koşulsuz bir kural eklemeniz önerilir.`;
+    } else {
+      warning.style.display = "none";
     }
   }
 
-  $(document)
-    .ready(function () {
-      let formula_variables_box = `
-        <div class="btn-toolbar list-group-item bg-light text-center" style="margin-bottom: 25px;">
-          <div class="row text-center h4 font-bold" style="margin-bottom: 10px;">Formül değişkenleri</div>
-          <!-- Formül değişkenleri -->
-          <div class="row">
-            {% for key, text in SandikRule.FORMULA_VARIABLE.strings.items() %}
-              <span id="{{ key }}" class="btn btn-sm btn-primary formula_variable_button" style="margin-bottom: 10px;">{{ text }}</span>
-            {% endfor %}
-          </div>
-          <div class="row text-muted text-left" style="margin: 0 10px 12px; font-size: 12px; line-height: 1.5;">
-            Aidat ve üyelik süresi yalnızca <b>en fazla borç</b> kuralında, borç miktarı yalnızca <b>taksit sayısı</b>
-            kuralında kullanılabilir; hisse sayısı kuralına yalnızca sayı yazılır.<br>
-            Örnek: yeni üyeler ilk 3 ay borç alamasın → en fazla borç kuralı, koşul <code>{uyelik_ay}&lt;3</code>,
-            değer <code>0</code>. Kurallar sırayla denendiği için bu kural en üstte olmalıdır.
-          </div>
-          <!-- Matematiksel işlemler -->
-          <div class="row">
-            <h5 style="margin-bottom: 10px;">Matematiksel işaretler:</h5>
-            {% for key, text in SandikRule.ARITHMETIC_OPERATOR.strings.items() %}
-              <span id="{{ key }}" class="btn btn-sm btn-primary formula_sign_button" style="margin-bottom: 10px;">{{ text }}</span>
-            {% endfor %}
-          </div>
-          <!-- Karşılaştırma işaretleri -->
-          <div class="row">
-            <h5 style="margin-bottom: 10px;">Karşılaştırma işaretleri:</h5>
-            {% for key, text in SandikRule.COMPARISON_OPERATOR.strings.items() %}
-              <span id="{{ key }}" class="btn btn-sm btn-primary formula_sign_button" style="margin-bottom: 10px;">{{ text }}</span>
-            {% endfor %}
-          </div>
-        </div>
-      `;
-      $("#form").before(formula_variables_box);
+  function refresh() {
+    const type = selectedType();
+    form.querySelectorAll(".type-card").forEach(l => l.classList.toggle("selected", l.querySelector("input").checked));
+    form.querySelectorAll(".choice label").forEach(l => l.classList.toggle("selected", l.querySelector("input").checked));
+    body.style.display = type ? "" : "none";
+    if (!type) return;
 
-    })
-    .on("focus", "input", function (element){
-      activeElement = document.activeElement;
-    })
-    .on("click", ".formula_sign_button", function (element){
-      add_text_to_cursor(element.target.id);
-    })
-    .on("click", ".formula_variable_button", function (element){
-      add_text_to_cursor("{" + element.target.id + "}");
-    });
+    form.querySelectorAll(".examples").forEach(e => e.style.display = e.dataset.type === type ? "" : "none");
+    const info = TYPES[type];
+    document.getElementById("value-title").textContent = info.valueLabel + " ne olsun?";
+    document.getElementById("value-help").textContent = info.variables.length
+      ? "Bir sayı yazın ya da aşağıdaki değişkenlerle hesaplatın."
+      : "Bir sayı yazın.";
+
+    const always = conditionMode() === "always";
+    document.getElementById("condition-box").style.display = always ? "none" : "";
+    const condText = always ? "" : conditionInput.value;
+    const cond = always ? {ok: true, empty: true, tokens: []} : analyse(condText, true, type);
+    const val = analyse(valueInput.value, false, type);
+    if (!always) renderReading("condition-reading", cond.empty ? {ok: false, error: "Koşulu yazın ya da \"Her zaman\"ı seçin."} : cond, "");
+    renderReading("value-reading", val, "Değeri yazın.");
+
+    document.getElementById("summary").innerHTML = (!val.ok || val.empty)
+      ? `<span class="text-muted">Değer yazıldığında kuralın özeti burada görünür.</span>`
+      : ruleSentence(type, condText, valueInput.value);
+    renderTry(type, cond, val);
+    renderOrder(type, condText, valueInput.value);
+  }
+
+  function setConditionMode(mode) {
+    form.querySelector(`input[name="condition_mode"][value="${mode}"]`).checked = true;
+  }
+
+  function insertAtCursor(input, text) {
+    const start = input.selectionStart ?? input.value.length, end = input.selectionEnd ?? input.value.length;
+    input.value = input.value.slice(0, start) + text + input.value.slice(end);
+    input.focus();
+    input.setSelectionRange(start + text.length, start + text.length);
+  }
+
+  /* ---------------- Olaylar ---------------- */
+  form.addEventListener("change", e => {
+    if (e.target.name === "type") {
+      renderVariableChips(selectedType());
+    }
+    if (e.target.name === "condition_mode" && e.target.value === "when") setTimeout(() => conditionInput.focus(), 0);
+    if (e.target.matches("#try-inputs input")) { refresh(); return; }
+    refresh();
+  });
+  form.addEventListener("input", e => {
+    if (e.target.matches("#try-inputs input")) {
+      const cond = conditionMode() === "always" ? {ok: true, empty: true, tokens: []} : analyse(conditionInput.value, true, selectedType());
+      renderTry(selectedType(), cond, analyse(valueInput.value, false, selectedType()));
+      return;
+    }
+    refresh();
+  });
+  [conditionInput, valueInput].forEach(inp => inp.addEventListener("focus", () => lastFocused = inp));
+  form.addEventListener("click", e => {
+    const chip = e.target.closest("[data-insert]");
+    if (chip) {
+      const target = document.getElementById(chip.closest(".chips").dataset.target);
+      insertAtCursor(target, chip.dataset.insert);
+      refresh();
+      return;
+    }
+    const example = e.target.closest(".example");
+    if (example) {
+      conditionInput.value = example.dataset.condition;
+      valueInput.value = example.dataset.value;
+      setConditionMode(example.dataset.condition ? "when" : "always");
+      refresh();
+      document.getElementById("summary").scrollIntoView({behavior: "smooth", block: "center"});
+    }
+  });
+  form.addEventListener("submit", () => {
+    // "Her zaman" seçiliyse gizli kutuda kalmış eski bir koşul gönderilmesin.
+    if (conditionMode() === "always") conditionInput.value = "";
+  });
+
+  setConditionMode(conditionInput.value.trim() ? "when" : "always");
+  renderVariableChips(selectedType());
+  refresh();
+})();
 </script>
 {% endblock %}
