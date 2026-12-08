@@ -139,3 +139,28 @@ def test_money_transactions_are_sent_for_wallet_accounts():
     for item, mt in zip(transactions, expected):
         assert Decimal(item["amount"]) == mt.amount and item["day"] == mt.date.isoformat()
         assert (item["direction"] == "deposit") == mt.is_type_revenue()
+
+
+@db_session
+def test_loan_events_leave_contributions_out():
+    """Kullanıcı istedi: Cüzdan'ın borç grafiğinde aidatın vadesi gelince (ayın 1'i) sandık borcu artmasın.
+    `loan_events` yalnızca alınan borcu ve ödenen taksitleri sayar; toplamı ödenmemiş taksitlerdir."""
+    wu, member = _setup_member_with_debt()
+    [share] = member.shares_set
+    [debt] = share.debts_set
+    first_installment = sorted(debt.installments_set, key=lambda i: i.term)[0]
+    mt = factories.make_money_transaction(member=member, amount=Decimal("250"), created_by=wu)
+    factories.make_sub_receipt(money_transaction=mt, amount=first_installment.amount, created_by=wu,
+                               installment_ref=first_installment)
+
+    [row] = general_utils.get_debt_events(wu)["sandiks"]
+    unpaid_installments = sum(i.get_unpaid_amount() for i in debt.installments_set)
+    assert unpaid_installments == Decimal("400")
+    assert Decimal(row["loan_debt"]) == unpaid_installments
+    assert sum(Decimal(value) for _, value in row["loan_events"]) == unpaid_installments
+    # Aidatın vadesi (dönemin 1'i) olay değildir: borç yalnızca borcun verildiği ve taksidin ödendiği gün değişir
+    days = [day for day, _ in row["loan_events"]]
+    assert days == sorted(set(days))
+    assert set(days) <= {debt.sub_receipt_ref.money_transaction_ref.date.isoformat(), mt.date.isoformat()}
+    # Mil sonu borcu (aidatlı) eskisi gibi gönderilir
+    assert Decimal(row["debt"]) != Decimal(row["loan_debt"])

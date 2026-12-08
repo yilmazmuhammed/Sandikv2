@@ -335,6 +335,37 @@ def _mile_end_events(member_ids, today, undated_counts=None):
     return events
 
 
+def _loan_events(member_ids, today):
+    """Yalnızca alınan borcu değiştiren olaylar (aidatsız borç; Cüzdan için, `loan_events`):
+    `{member_id: [(tarih, borç değişimi), ...]}`, borç pozitiftir.
+
+    Kullanıcı istedi (2026-12): Cüzdan'ın borç grafiğinde sandık borcu her ayın 1'inde, aidatın vadesi geldiği için
+    artıyordu; aidat borç gibi görünmesin. Bu borç = ödenmemiş taksitlerin toplamıdır (kalan borç):
+        + borç alınması: bütün taksitleri (borcun verildiği para çıkışının tarihi)
+        - taksit ödemesi (para işleminin tarihi ile ödemenin kaydedildiği andan hangisi geçse; borçtan önce olamaz)
+    Aidatlar, işleme konmamış para ve iadeler sayılmaz. Gelecek tarihli kayıtlar bugüne, tarihsiz kayıtlar
+    (`UNDATED_BEFORE`dan eski) üyenin ilk gerçek gününe çekilir (`_mile_end_events` ile aynı kural).
+    """
+    events = {member_id: [] for member_id in member_ids}
+    for _, member_id, debt_date, amount in db.select_installment_rows(member_ids):
+        events[member_id].append((min(debt_date, today), amount))
+    for _, member_id, debt_date, mt_date, creation_time, amount in db.select_installment_payment_rows(member_ids):
+        paid_on = max(min(max(mt_date, creation_time.date()), today), min(debt_date, today))
+        events[member_id].append((paid_on, -amount))
+    for member_events in events.values():
+        member_events.sort(key=lambda event: event[0])
+        _place_undated_events(member_events, today)
+    return events
+
+
+def _daily_rows(member_events, sign=1):
+    """Aynı günün olaylarını birleştirir, toplamı sıfır olan günleri atlar: `[(gün, değer)]`, artan sırada."""
+    daily = {}
+    for day, delta in member_events:
+        daily[day] = daily.get(day, Decimal(0)) + sign * delta
+    return [(day, value) for day, value in sorted(daily.items()) if value != 0]
+
+
 def values_at(member_events, points):
     """Her dilim sonundaki birikmiş değer (olaylar ve noktalar artan sırada, tek geçiş)."""
     values = []
@@ -387,21 +418,22 @@ def get_debt_events(web_user, today=None):
     `get_mile_end_history` ile aynı üyeler (kullanıcının hâlâ üyesi olduğu sandıklar) ve aynı olaylar;
     fark, dilimlenmemiş olması ve **borç** olarak (mil sonunun işaret çevrilmiş hâli) verilmesidir.
     Aynı günün olayları birleştirilir, toplamı sıfır olan günler atlanır. Olayların toplamı bugünkü
-    borçtur (`debt`), yani `/borc-gecmisi` sayfasının bugünkü değeriyle aynıdır.
+    borçtur (`debt`), yani `/borc-gecmisi` sayfasının bugünkü değeriyle aynıdır. `loan_debt` / `loan_events` aynı
+    biçimde aidatsız borçtur: yalnızca alınan borcun ödenmemiş taksitleri (`_loan_events`).
     """
     today = today or date.today()
     members = sorted(
         web_user.members_set.filter(lambda m: m.is_active)[:],
         key=lambda m: turkish_sort_key(m.sandik_ref.name)
     )
-    events = _mile_end_events(member_ids=[member.id for member in members], today=today) if members else {}
+    member_ids = [member.id for member in members]
+    events = _mile_end_events(member_ids=member_ids, today=today) if members else {}
+    loan_events = _loan_events(member_ids=member_ids, today=today) if members else {}
 
     sandiks = []
     for member in members:
-        daily = {}
-        for day, delta in events.get(member.id, []):
-            daily[day] = daily.get(day, Decimal(0)) - delta
-        rows = [(day, value) for day, value in sorted(daily.items()) if value != 0]
+        rows = _daily_rows(events.get(member.id, []), sign=-1)
+        loan_rows = _daily_rows(loan_events.get(member.id, []))
         sandik = member.sandik_ref
         sandiks.append({
             "sandik_id": sandik.id,
@@ -414,6 +446,10 @@ def get_debt_events(web_user, today=None):
             "undistributed": str(member.total_of_undistributed_amount() or Decimal(0)),
             "payments": get_payment_plan(member),
             "money_transactions": get_member_money_transactions(member),
+            # Aidatsız borç (yalnızca alınan borcun ödenmemiş taksitleri; `_loan_events`): Cüzdan sandık borcunu
+            # bundan çizer, aidatın vadesi gelince borç artmış görünmesin diye
+            "loan_debt": str(sum((value for _, value in loan_rows), Decimal(0))),
+            "loan_events": [[day.isoformat(), str(value)] for day, value in loan_rows],
         })
     return {"today": today.isoformat(), "sandiks": sandiks}
 

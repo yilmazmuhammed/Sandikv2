@@ -310,6 +310,13 @@ ve geçmişini buradan okur (kullanıcı istedi: sandık borcu diğer borçları
   (`general/utils.py → get_member_money_transactions`). `deposit` = üye sandığa para yatırdı (`TYPE.REVENUE`, üyenin
   hesabından çıkar), `withdrawal` = sandık üyeye para verdi (`TYPE.EXPENSE`: borç, iade; üyenin hesabına girer).
   Cüzdan hareketi `id` ile tanır (bir kez işlenir); `id`ler kalıcı olmalıdır. Alan eklendiği için `version` artmadı.
+- **Aidatsız borç** (kullanıcı istedi, 2026-12: Cüzdan'ın borç grafiğinde sandık borcu her ayın 1'inde, aidatın vadesi
+  geldiği için artıyordu): her sandıkta `loan_debt` ve `loan_events` (`events` ile aynı biçim) da gelir
+  (`general/utils.py → _loan_events`). Yalnızca alınan borcun ödenmemiş taksitleridir: borç alınınca + bütün taksitleri
+  (borcu veren para çıkışının tarihi), taksit ödenince − (para işleminin tarihi ile ödemenin kaydedildiği andan
+  hangisi geçse). Aidat, işleme konmamış para ve iade sayılmaz. Cüzdan sandık borcunu bundan çizer; `debt`/`events`
+  (mil sonunun tersi) eskisi gibi gönderilir. Alan eklendiği için `version` artmadı. Test:
+  `tests/test_api_token.py → test_loan_events_leave_contributions_out`.
 - Cüzdan Sandıkv2 ile aynı süreçte çalışırken (kökteki `app.py`) bu uca **ağa çıkmadan**, WSGI uygulamasına
   doğrudan istek atar; bu yüzden uç bir `before_request`/oturum yan etkisine dayanmamalı ve yalnızca okumalıdır
   (iç içe Pony `db_session`'ında çalışır).
