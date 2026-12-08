@@ -225,6 +225,10 @@
   }
 
   function blocksPull(node) {
+    // Form öğesinden (dosya seçme, yazı kutusu, seçim listesi, etiket) başlayan dokunuş çekme sayılmaz: sayfanın en
+    // üstünde parmak hafifçe aşağı kayınca touchmove engelleniyor, iPhone'da dokunuş (dosya seçicinin açılması) da
+    // iptal olabiliyordu; "Dosya seç" bazen açılıp bazen açılmıyordu (kullanıcı bildirdi, 2026-12).
+    if (node && node.closest && node.closest("input, select, textarea, label, [contenteditable]")) return true;
     for (var el = node; el && el !== document.body && el.nodeType === 1; el = el.parentElement) {
       // Açık pencerelerde (modal, alt sayfa) çekmek pencereyi kaydırmak içindir, sayfayı yenilemez.
       if (el.matches("[data-no-pull-refresh], [aria-modal='true'], dialog[open], .modal, .offcanvas.show")) return true;
