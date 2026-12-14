@@ -419,6 +419,10 @@
     if (est.kind === "now") return "Kasada şu an bu kadar para var ✅";
     if (est.kind === "beyond") return "Bu tutar önümüzdeki yıllarda kasada birikmiyor gibi görünüyor ❗";
     if (est.on_time) return est.text + " — istediğiniz tarihe (" + neededText + ") yetişiyor ✅";
+    if (est.same_month) {
+      return est.text + " — ama bu ayın ödemeleri ay sonuna kadar yapılabildiği için istediğiniz tarihe (" +
+        neededText + ") yetişmeyebilir ⚠️";
+    }
     return est.text + " — istediğiniz tarihten (" + neededText + ") sonra ⏳";
   }
 

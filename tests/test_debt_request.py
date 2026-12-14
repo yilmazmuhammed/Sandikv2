@@ -210,6 +210,26 @@ def test_estimate_tells_when_money_will_be_there():
     assert late_ok["queue_number"] == 3 and late_ok["estimate"]["on_time"] is True  # hipotetik ikinci talep
 
 
+def test_money_due_in_the_needed_month_may_not_be_on_time():
+    """Bir ayın ödemeleri ay sonuna kadar yapılabilir: "Aralık'ta birikir" 15 Aralık'a yetişir demek değildir."""
+    forecast = [("2026-12", Decimal("1000")), ("2027-01", Decimal("2000"))]
+    need, cash = Decimal("1500"), Decimal("500")
+
+    mid_month = utils._estimate(need, cash, forecast, date(2027, 1, 15))
+    assert mid_month["on_time"] is False and mid_month["same_month"] is True
+    assert "yetişmeyebilir" in utils.estimate_line(mid_month, "15.01.2027")
+
+    month_end = utils._estimate(need, cash, forecast, date(2027, 1, 31))
+    assert month_end["on_time"] is True and month_end["same_month"] is False
+
+    next_month = utils._estimate(need, cash, forecast, date(2027, 2, 1))
+    assert next_month["on_time"] is True and next_month["same_month"] is False
+
+    earlier = utils._estimate(need, cash, forecast, date(2026, 12, 31))
+    assert earlier["on_time"] is False and earlier["same_month"] is False
+    assert "sonra" in utils.estimate_line(earlier, "31.12.2026")
+
+
 @db_session
 def test_approve_writes_the_debt_and_closes_the_request():
     admin, sandik = setup_sandik()

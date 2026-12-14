@@ -58,6 +58,7 @@
         {% if e.kind == "now" %}✅ Kasada şu an var
         {% elif e.kind == "beyond" %}❗ Önümüzdeki 3 yılda bu kadar para birikmiyor
         {% elif e.on_time %}✅ {{ e.text }} · istenen tarihe yetişiyor
+        {% elif e.same_month %}⚠️ {{ e.text }} · ödemeler ay sonuna kadar yapılabildiği için istenen tarihe ({{ r.needed_date.strftime("%d.%m.%Y") }}) yetişmeyebilir
         {% else %}⏳ {{ e.text }} · istenen tarihten ({{ r.needed_date.strftime("%d.%m.%Y") }}) sonra{% endif %}
       </div>
     {% endif %}
