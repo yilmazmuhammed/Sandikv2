@@ -1,0 +1,83 @@
+{% extends "utils/form_layout.html" %}
+
+{#
+  Yönetici üye adına borç talebi girer (telefonla, yüz yüze istenen borç da sıraya girsin diye). Form ortak
+  `utils/parts/form.html` ile çizilir ve bu sayfaya gönderilir; kurallar üyenin kendi gönderdiği taleple aynıdır.
+  Üye seçilince (ve tutar yazılınca) `yonetici/uye-durumu` ucundan üyenin limiti okunup alanın altına yazılır;
+  bu yalnızca yol gösterir, doğrulama sunucudadır.
+#}
+
+{% block css_block %}
+  {{ super() }}
+  <style>
+    #dr-member-info { font-size: 12.5px; margin-top: 6px; color: #5b6670; }
+    #dr-member-info .warn { color: #a12a2a; }
+    #dr-installment-info { font-size: 12.5px; margin-top: 6px; color: #5b6670; }
+    .dr-manager-note { font-size: 12.5px; color: #5b6670; background: #f6f8fa; border: 1px solid #e1e4e8;
+                       border-radius: 6px; padding: 8px 12px; max-width: 600px; margin: 0 auto 15px; }
+    .dr-manager-note ul { margin: 4px 0 0; padding-left: 18px; }
+    .dr-manager-note a { color: #2c6fbb; text-decoration: underline; }
+  </style>
+{% endblock %}
+
+{% block js_block2 %}
+  <script>
+    const MEMBER_INFO_URL = "{{ url_for('debt_request_api_bp.manager_member_info_api', sandik_id=g.sandik.id) }}";
+
+    $(function () {
+      const $member = $("#member"), $amount = $("#amount"), $installment = $("#number_of_installment");
+      const $memberInfo = $('<div id="dr-member-info"></div>').insertAfter($member);
+      const $installmentInfo = $('<div id="dr-installment-info"></div>').insertAfter($installment);
+      let lastRequest = 0;
+
+      function refresh() {
+        const memberId = $member.val();
+        $memberInfo.empty();
+        $installmentInfo.empty();
+        if (!memberId) {
+          return;
+        }
+        const current = ++lastRequest;
+        $.getJSON(MEMBER_INFO_URL, {uye: memberId, tutar: $amount.val()})
+          .done(function (data) {
+            if (current !== lastRequest) {
+              return;  // arada seçim değişti
+            }
+            if (data.block_reason) {
+              $("<span class='warn'></span>").text(data.block_reason).appendTo($memberInfo);
+            } else if (data.max_amount) {
+              $("<span></span>").text("Kurallara göre en fazla " + data.max_amount.text + " isteyebilir.")
+                .appendTo($memberInfo);
+            }
+            if (data.waiting_count > 0) {
+              $("<div></div>").text("Bekleyen " + data.waiting_count + " talebi var.").appendTo($memberInfo);
+            }
+            if (data.overdue_amount) {
+              $("<div></div>").text("Geçmiş aylardan " + data.overdue_amount.text + " ödenmemiş ödemesi var.")
+                .appendTo($memberInfo);
+            }
+            if (data.max_installments) {
+              $installmentInfo.text((data.amount ? data.amount.text + " için " : "") + "en fazla "
+                + data.max_installments + " taksit yapılabilir.");
+            }
+          });
+      }
+
+      $member.on("change", refresh);
+      $amount.on("change", refresh);
+      refresh();
+    });
+  </script>
+{% endblock %}
+
+{% block content_under_form_block %}
+  <div class="dr-manager-note">
+    <b>Üye adına girilen talep:</b>
+    <ul>
+      <li>Üyenin kendi gönderdiği talep gibi sıraya girer; limit ve taksit sayısı aynı sandık kurallarından gelir.</li>
+      <li>Üyeye bildirim gider; talebi “Borç taleplerim” sayfasında görür, isterse iptal eder.</li>
+      <li>Talepler sayfasında kimin girdiği yazar.</li>
+    </ul>
+    <a href="{{ url_for('debt_request_page_bp.debt_requests_page', sandik_id=g.sandik.id) }}">Borç taleplerine dön</a>
+  </div>
+{% endblock %}

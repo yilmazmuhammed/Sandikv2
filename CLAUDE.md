@@ -1502,9 +1502,23 @@ Claude yaptı.
   değiştikçe `tahmin` ucundan canlı güncellenir. Bağlantı kurulamazsa ya da cevap JSON değilse (ör. CSRF 400 sayfası)
   "Bağlantı kurulamadı" + "Tekrar dene" çıkar. Metinler "siz" diliyledir. Kasadaki tutar ve önündeki taleplerin
   toplamı üyeye görünebilir (Muhammed: sorun değil); başka üyelerin adı görünmez.
+- **Yönetici üye adına talep girebilir** (kullanıcı istedi, 2026-12: telefonla, yüz yüze istenen borç da sıraya
+  girsin): talepler sayfasındaki "Üye adına talep ekle" → `borc-talepleri/ekle` (`create_debt_request_by_manager_page`,
+  yazma yetkisi + özellik açık; `?uye=<id>` üyeyi seçili açar). Form `ManagerDebtRequestForm` (`DebtRequestForm` +
+  en üstte üye seçimi; üye seçimi `_MemberChoiceForm`da, sınıf `DebtRequestForm`dan önce tanımlandığı için WTForms onu
+  en üste dizer), sayfa forma gönderilir (JSON değil). Kurallar aynıdır: `utils.create_request(..., by_manager=True)` →
+  `check_request(by_manager=True)` yalnızca metinleri yöneticiye yazar ("bu üye şu an en fazla ... isteyebilir").
+  Kurala takılan talep bildirim (flash) değil form hatasıdır (ortak kabukta bildirim iki kez görünüyordu). Seçilen
+  üyenin limiti, bekleyen talep sayısı ve en fazla taksit `GET /api/sandik/<id>/borc-talebi/yonetici/uye-durumu?uye=
+  &tutar=` ucundan okunur (yalnızca ipucu; üye sandık kapsamında aranır). **Kimin girdiğini `created_by_ref` gösterir**
+  (`utils.is_entered_by_manager`: üyenin kendi hesabı değilse); ayrı sütun yoktur. Yönetici kartında "X üye adına
+  girdi", üyenin sayfasında "X adınıza girdi" yazar. Bildirim: üyeye "Adınıza borç talebi girildi"; "Yeni borç
+  talebi" bildirimi talebi girene (üye ya da yönetici) gitmez, diğer yöneticilere gider. Üye bu talebi kendi
+  talebi gibi iptal edebilir.
 - Onay, yöneticinin elle para çıkışı girdiği sayfadaki doğrulamayı (`validate_money_transaction_for_expense`) ve
   `add_money_transaction`ı kullanır; ayrı bir borç yazma yolu yoktur.
-- Bildirim yalnızca site bildirimidir (`create_notification`): yöneticilere yeni talep, üyeye sonuç. E-posta, alıcı
+- Bildirim yalnızca site bildirimidir (`create_notification`): yöneticilere yeni talep (talebi girene değil), üyeye
+  sonuç ve yönetici adına girdiyse "adınıza girildi". E-posta, alıcı
   "Site bildirimleri" tercihini açtıysa bildirimle birlikte **e-posta kuyruğundan** gider; ayrıca e-posta gönderilmez.
 - Duyuru `borc_talebi` anahtarıyla `isleyen_sandik_baskanlari` kitlesine gider (son gün 2027-02-28); başkanı olduğu
   bütün sandıklarda özelliği açmış olan atlanır. Testler: `tests/test_debt_request.py` (iş mantığı),

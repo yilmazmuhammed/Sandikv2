@@ -20,14 +20,33 @@ def managers_of(sandik):
 
 
 def new_request(request: DebtRequest):
+    """Yöneticilere yeni talep bildirimi; talebi giren kişiye (üye ya da üye adına giren yönetici) gitmez.
+
+    Talebi yönetici üye adına girdiyse üyeye de "adınıza talep girildi" bildirimi gider: talebi "Borç taleplerim"de
+    görür, isterse iptal eder.
+    """
     sandik = request.sandik_ref
-    member_name = request.member_ref.web_user_ref.name_surname
+    member_web_user = request.member_ref.web_user_ref
+    member_name = member_web_user.name_surname
+    creator = request.created_by_ref
+    by_manager = creator != member_web_user
+    details = (f"{sandik.amount_str(request.amount)} ({request.number_of_installment} taksit, "
+               f"{request.needed_date:%d.%m.%Y} tarihine)")
     title = f"Yeni borç talebi: {member_name}"
-    text = (f"{member_name}, {sandik.name} sandığından {sandik.amount_str(request.amount)} borç istedi "
-            f"({request.number_of_installment} taksit, {request.needed_date:%d.%m.%Y} tarihine).")
+    if by_manager:
+        text = f"{creator.name_surname}, {member_name} adına {sandik.name} sandığına {details} borç talebi girdi."
+    else:
+        text = f"{member_name}, {sandik.name} sandığından {details} borç istedi."
     url = url_for("debt_request_page_bp.debt_requests_page", sandik_id=sandik.id)
     for manager in managers_of(sandik):
-        general_db.create_notification(to_web_user=manager, title=title, text=text, url=url)
+        if manager != creator:
+            general_db.create_notification(to_web_user=manager, title=title, text=text, url=url)
+    if by_manager:
+        general_db.create_notification(
+            to_web_user=member_web_user, title="Adınıza borç talebi girildi",
+            text=f"{creator.name_surname}, {sandik.name} sandığında adınıza {details} borç talebi girdi. "
+                 f"Talebi “Borç taleplerim” sayfasında görebilir, isterseniz iptal edebilirsiniz.",
+            url=url_for("debt_request_page_bp.debt_requests_of_member_page", sandik_id=sandik.id))
 
 
 def resolved(request: DebtRequest):

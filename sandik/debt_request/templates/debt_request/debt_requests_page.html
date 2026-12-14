@@ -27,6 +27,7 @@
   .dr-req details summary::-webkit-details-marker { display: none; }
   .dr-req details.dr-reject { flex: 1 1 100%; }
   .dr-help-link { color: #2c6fbb; text-decoration: underline; }
+  .dr-top { display: flex; justify-content: flex-end; margin-bottom: 12px; }
   .dr-req details.dr-reject[open] summary { margin-bottom: 8px; }
   .dr-req details.dr-reject .form-group { margin-left: 0; margin-right: 0; }
 </style>
@@ -63,7 +64,7 @@
     {% if item.state == g.ITEM_STATE.OVER_LIMIT %}
       <div class="dr-estimate late">Üyenin şu anki limiti {{ g.sandik.amount_str(item.limit) }}; talep limitin üstünde.</div>
     {% endif %}
-    <div class="meta">Gönderilme: {{ r.creation_time.strftime("%d.%m.%Y %H:%M") }}</div>
+    <div class="meta">Gönderilme: {{ r.creation_time.strftime("%d.%m.%Y %H:%M") }}{% if r.created_by_ref != wu %} · {{ r.created_by_ref.name_surname }} üye adına girdi{% endif %}</div>
     {% if r.note %}<div style="margin-top:4px;">“{{ r.note }}”</div>{% endif %}
     {% if show_actions %}
       <div style="margin-top:6px;">
@@ -101,6 +102,13 @@
       Borç talebi bu sandıkta kapalı; üyeler "Borç taleplerim" menüsünü görmüyor.
       {% if g.can_write %}<a class="dr-help-link" href="{{ url_for('sandik_page_bp.update_sandik_page', sandik_id=g.sandik.id) }}">Sandık bilgilerini güncelle</a> sayfasından açabilirsiniz.{% endif %}
       <a class="dr-help-link" href="{{ url_for('intro_page_bp.debt_request_intro_page') }}">Borç talebi nasıl işler?</a>
+    </div>
+    {% endif %}
+
+    {% if g.can_write and g.sandik.is_debt_request_enabled %}
+    <div class="dr-top">
+      <a class="btn btn-primary btn-sm" href="{{ url_for('debt_request_page_bp.create_debt_request_by_manager_page', sandik_id=g.sandik.id) }}">
+        <i class="fa-solid fa-plus"></i> Üye adına talep ekle</a>
     </div>
     {% endif %}
 

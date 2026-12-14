@@ -7,9 +7,10 @@ uygunluğu `utils.check_request`e sorar. Sohbet adım adım ilerlediği için u�
 """
 from decimal import Decimal, InvalidOperation
 
-from wtforms import DateField, IntegerField, StringField, SubmitField
+from wtforms import DateField, IntegerField, SelectField, StringField, SubmitField
 from wtforms.validators import Length, NumberRange, Optional
 
+from sandik.sandik import db as sandik_db
 from sandik.utils.forms import CustomFlaskForm, input_required_validator
 
 AMOUNT_FORMAT_ERROR = "Tutar yalnızca rakamlardan oluşmalı (ör. 5.000 ya da 5000)."
@@ -65,6 +66,17 @@ class AmountField(StringField):
         return self.raw_data[0] if self.raw_data else ("" if self.data is None else str(self.data))
 
 
+class _MemberChoiceForm(CustomFlaskForm):
+    """Yöneticinin formundaki üye seçimi. WTForms alanları tanımlanma sırasıyla dizer; bu sınıf `DebtRequestForm`dan
+    **önce** tanımlandığı için üye seçimi formun en üstünde çıkar."""
+    member = SelectField(
+        label="Üye",
+        validators=[input_required_validator("Üye")],
+        choices=[("", "Üye seçiniz...")],
+        coerce=str,
+    )
+
+
 class DebtRequestForm(CustomFlaskForm):
     amount = AmountField(
         label="Ne kadar lazım?",
@@ -88,8 +100,8 @@ class DebtRequestForm(CustomFlaskForm):
     )
     submit = SubmitField(label="Talebi gönder")
 
-    def __init__(self, form_title="Borç talebi", *args, **kwargs):
-        super().__init__(form_title=form_title, form_id="debt-request-form", *args, **kwargs)
+    def __init__(self, form_title="Borç talebi", form_id="debt-request-form", *args, **kwargs):
+        super().__init__(form_title=form_title, form_id=form_id, *args, **kwargs)
 
     def validate_fields(self, *names):
         """Yalnızca verilen alanları doğrular; hata metinlerinin listesini döndürür (boşsa geçerli)."""
@@ -99,6 +111,22 @@ class DebtRequestForm(CustomFlaskForm):
             if not field.validate(self):
                 errors += [e if e.endswith(".") else e + "." for e in field.errors]
         return errors
+
+
+class ManagerDebtRequestForm(_MemberChoiceForm, DebtRequestForm):
+    """Yöneticinin üye adına girdiği talep (telefonla, yüz yüze istenen borç da sıraya girsin diye). Alanlar ve
+    doğrulama üyenin formuyla aynıdır; üstüne üye seçimi gelir, etiketler yöneticiye yazılır."""
+
+    def __init__(self, sandik, *args, **kwargs):
+        super().__init__(form_title="Üye adına borç talebi", form_id="manager-debt-request-form", *args, **kwargs)
+        self.member.choices = [("", "Üye seçiniz...")] + [
+            (str(member_id), name) for member_id, name in sandik_db.members_form_choices(sandik=sandik)]
+        self.amount.label.text = "Tutar"
+        self.needed_date.label.text = "Gereken tarih"  # "Ne zamana lazım?" bilgisayarda etiket sütununa sığmıyor
+        self.number_of_installment.label.text = "Taksit sayısı"
+        self.note.label.text = "Not"
+        self.note.render_kw = dict(self.note.render_kw, placeholder="İsteğe bağlı, ör. telefonla istedi, kira için")
+        self.submit.label.text = "Talebi ekle"
 
 
 class RejectDebtRequestForm(CustomFlaskForm):

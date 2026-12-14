@@ -64,20 +64,23 @@ def date_text(value: date) -> str:
 
 
 NO_LIMIT_TEXT = "Sandık kurallarına göre şu an borç alamıyorsunuz."
+NO_LIMIT_TEXT_FOR_MANAGER = "Sandık kurallarına göre bu üye şu an borç alamıyor."
 
 
-def limit_state(member):
+def limit_state(member, by_manager=False):
     """`(max_amount, block_reason)`: kuralların verdiği limit ve talep gönderilemiyorsa sebebi.
 
     "Yeni üye ilk N ay borç alamaz" ayrı bir ayar değildir, borç limiti kuralıdır (`{uyelik_ay}<3` -> `0`); kural
-    limiti 0 verirse üye talep gönderemez ve ekran kurallar sayfasına bağlantı verir.
+    limiti 0 verirse üye talep gönderemez ve ekran kurallar sayfasına bağlantı verir. `by_manager`: talebi yönetici
+    üye adına giriyor; metinler üyeye değil yöneticiye yazılır.
     """
     try:
         max_amount = member_limit(member)
     except NoValidRuleFound:
-        return None, "Sandığın borç limiti kuralı tanımlı değil; yöneticiye yazınız."
+        return None, ("Sandığın borç limiti kuralı tanımlı değil." if by_manager
+                      else "Sandığın borç limiti kuralı tanımlı değil; yöneticiye yazınız.")
     if max_amount <= 0:
-        return max_amount, NO_LIMIT_TEXT
+        return max_amount, NO_LIMIT_TEXT_FOR_MANAGER if by_manager else NO_LIMIT_TEXT
     return max_amount, None
 
 
@@ -135,14 +138,16 @@ def check_needed_date(needed_date, today=None):
     return None
 
 
-def check_request(member, amount: Decimal, needed_date: date = None, number_of_installment=None, today=None):
+def check_request(member, amount: Decimal, needed_date: date = None, number_of_installment=None, today=None,
+                  by_manager=False):
     """Talep kurallara uygun mu? `(problems, info)` döner; `problems` boşsa talep gönderilebilir.
 
     Kasada para olup olmaması burada sorun sayılmaz: para yoksa talep bekleme listesine girer.
     `needed_date` verilmezse tarih kontrol edilmez (sohbette tutar tarihten önce sorulur).
+    Yöneticinin üye adına girdiği talep (`by_manager`) aynı kurallara bakar; yalnızca metinler yöneticiye yazılır.
     """
     sandik = member.sandik_ref
-    max_amount, block_reason = limit_state(member)
+    max_amount, block_reason = limit_state(member, by_manager=by_manager)
     info = {"max_amount": max_amount, "max_installments": None}
 
     if not sandik.is_debt_request_enabled:
@@ -156,7 +161,9 @@ def check_request(member, amount: Decimal, needed_date: date = None, number_of_i
 
     problems = []
     if amount > max_amount:
-        problems.append(f"Kurallara göre şu an en fazla {sandik.amount_str(max_amount)} isteyebilirsiniz.")
+        problems.append(f"Kurallara göre bu üye şu an en fazla {sandik.amount_str(max_amount)} isteyebilir."
+                        if by_manager else
+                        f"Kurallara göre şu an en fazla {sandik.amount_str(max_amount)} isteyebilirsiniz.")
     if needed_date is not None or number_of_installment is not None:
         date_problem = check_needed_date(needed_date, today=today)
         if date_problem:
@@ -165,7 +172,8 @@ def check_request(member, amount: Decimal, needed_date: date = None, number_of_i
     try:
         info["max_installments"] = max_installments_for(sandik, amount)
     except NoValidRuleFound:
-        problems.append("Bu tutar için taksit kuralı tanımlı değil; yöneticiye yazınız.")
+        problems.append("Bu tutar için taksit kuralı tanımlı değil." if by_manager
+                        else "Bu tutar için taksit kuralı tanımlı değil; yöneticiye yazınız.")
     else:
         if number_of_installment is not None:
             if number_of_installment < 1:
@@ -176,10 +184,28 @@ def check_request(member, amount: Decimal, needed_date: date = None, number_of_i
     return problems, info
 
 
+def member_info_for_manager(member, amount=None):
+    """Yönetici üye adına talep girerken seçilen üye için ipucu: limit, bekleyen talepleri, tutar verildiyse en fazla
+    taksit sayısı. Yalnızca yol gösterir; asıl doğrulama kaydederken `check_request`tedir."""
+    sandik = member.sandik_ref
+    max_amount, block_reason = limit_state(member, by_manager=True)
+    info = {"max_amount": max_amount, "block_reason": block_reason,
+            "waiting_count": db.get_waiting_requests_of_member(member).count(),
+            "overdue_amount": overdue_amount(member), "max_installments": None}
+    if amount is not None and amount > 0 and not block_reason:
+        try:
+            info["max_installments"] = max_installments_for(sandik, amount)
+        except NoValidRuleFound:
+            pass
+    return info
+
+
 def create_request(member, amount, needed_date, number_of_installment, created_by, note="", today=None,
-                   notify=None):
+                   notify=None, by_manager=False):
+    """Talebi kaydeder. Üye kendisi gönderir ya da yönetici üye adına girer (`by_manager`; telefonla, yüz yüze
+    istenen borç da sıraya girsin diye). İkisinde de kurallar aynıdır; kimin girdiğini `created_by_ref` gösterir."""
     problems, _ = check_request(member=member, amount=amount, needed_date=needed_date,
-                                number_of_installment=number_of_installment, today=today)
+                                number_of_installment=number_of_installment, today=today, by_manager=by_manager)
     if problems:
         raise InvalidDebtRequest(" ".join(problems))
     request = db.create_debt_request(member=member, amount=amount, number_of_installment=number_of_installment,
@@ -378,6 +404,15 @@ def preview_for_member(member, amount, needed_date):
     return _member_view_of_item(sandik, item, len(plan["items"]))
 
 
+def is_entered_by_manager(request):
+    """Talebi üyenin kendisi değil, başka biri (yönetici) mi girdi?"""
+    return request.created_by_ref != request.member_ref.web_user_ref
+
+
+def entered_by_name(request):
+    return request.created_by_ref.name_surname if is_entered_by_manager(request) else ""
+
+
 def describe_request_for_member(request, plan=None):
     """Üyeye gösterilecek talep durumu. Başka üyelerin adı ve kasadaki tutar gösterilmez."""
     sandik = request.sandik_ref
@@ -395,6 +430,8 @@ def describe_request_for_member(request, plan=None):
         "resolution_note": request.resolution_note,
         "resolved_time": request.resolved_time.strftime("%d.%m.%Y %H:%M") if request.resolved_time else "",
         "note": request.note,
+        # Yönetici üye adına girdiyse adı; üye kendisi gönderdiyse boş
+        "entered_by": entered_by_name(request),
     }
     if request.is_waiting():
         plan = plan or build_plan(sandik)

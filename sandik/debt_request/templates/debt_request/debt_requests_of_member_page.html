@@ -74,8 +74,8 @@
               <b>{{ req.amount }}</b>
               <span class="meta">{{ req.number_of_installment }} taksit · {{ req.needed_date }} tarihine</span>
             </div>
-            <div class="meta">Gönderilme: {{ req.creation_time }}</div>
-            {% if req.note %}<div class="note-line">Notunuz: {{ req.note }}</div>{% endif %}
+            <div class="meta">Gönderilme: {{ req.creation_time }}{% if req.entered_by %} · {{ req.entered_by }} adınıza girdi{% endif %}</div>
+            {% if req.note %}<div class="note-line">{{ "Not" if req.entered_by else "Notunuz" }}: {{ req.note }}</div>{% endif %}
             <div class="state">{{ req.state_text }}</div>
             {% if g.sandik.is_debt_request_enabled %}
             <div class="btns">
@@ -108,9 +108,9 @@
               <b>{{ req.amount }}</b>
               <span class="dr-badge {{ req.status_key }}">{{ req.status }}</span>
             </div>
-            <div class="meta">{{ req.number_of_installment }} taksit · {{ req.needed_date }} tarihine · Gönderilme: {{ req.creation_time }}</div>
+            <div class="meta">{{ req.number_of_installment }} taksit · {{ req.needed_date }} tarihine · Gönderilme: {{ req.creation_time }}{% if req.entered_by %} · {{ req.entered_by }} adınıza girdi{% endif %}</div>
             {% if req.resolved_time %}<div class="meta">{{ req.status }}: {{ req.resolved_time }}</div>{% endif %}
-            {% if req.note %}<div class="note-line">Notunuz: {{ req.note }}</div>{% endif %}
+            {% if req.note %}<div class="note-line">{{ "Not" if req.entered_by else "Notunuz" }}: {{ req.note }}</div>{% endif %}
             {% if req.resolution_note %}<div class="note-line">Yöneticinin notu: {{ req.resolution_note }}</div>{% endif %}
           </div>
         {% endfor %}

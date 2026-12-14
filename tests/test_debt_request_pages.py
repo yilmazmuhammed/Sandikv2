@@ -263,6 +263,98 @@ def test_manager_sees_queue_and_approves(app, world):
     assert _form(manager, f"/sandik/{sid}/borc-talepleri/999999/ver", token).status_code == 404
 
 
+def _member_id(web_user_id):
+    from sandik.utils.db_models import Member
+    with db_session:
+        return Member.get(web_user_ref=web_user_id).id
+
+
+def test_manager_enters_a_request_for_a_member(app, world):
+    """Yönetici üye adına talep girer (telefonla istenen borç da sıraya girsin): kurallar aynı, metinler yöneticiye;
+    üyeye bildirim gider, talebi kendi sayfasında "adınıza girdi" diye görür ve iptal edebilir."""
+    from sandik.utils.db_models import Notification
+    sid = world["sandik"]
+    member_a = _member_id(world["a"])
+    add_url = f"/sandik/{sid}/borc-talepleri/ekle"
+    manager = _client(app, world["manager"])
+
+    page = manager.get(f"/sandik/{sid}/borc-talepleri", base_url=BASE_URL).get_data(as_text=True)
+    assert add_url in page and "Üye adına talep ekle" in page
+    page = manager.get(f"{add_url}?uye={member_a}", base_url=BASE_URL).get_data(as_text=True)
+    assert 'id="manager-debt-request-form"' in page
+    assert f'<option selected value="{member_a}">' in page  # adresteki üye seçili gelir
+    # Üye seçimi formun en üstündedir
+    assert page.index('id="member"') < page.index('id="amount"') < page.index('id="number_of_installment"')
+    token = re.search(r'<meta name="csrf-token" content="([^"]+)"', page).group(1)
+
+    def post(**data):
+        fields = {"member": str(member_a), "amount": "2.000", "needed_date": SOON, "number_of_installment": "4"}
+        fields.update(data)
+        return _form(manager, add_url, token, fields)
+
+    over = post(amount="3.500")
+    assert over.status_code == 200 and "bu üye şu an en fazla 3.000 ₺ isteyebilir" in over.get_data(as_text=True)
+    assert "isteyebilirsiniz" not in over.get_data(as_text=True)
+    assert "en fazla 10 taksit" in post(number_of_installment="11").get_data(as_text=True)
+    assert post(member="999999").status_code == 200  # listede olmayan üye: alan hatası
+    with db_session:
+        assert DebtRequest.select().count() == 0
+
+    response = post(note="Telefonla istedi")
+    assert response.status_code == 302 and response.headers["Location"].endswith(f"/sandik/{sid}/borc-talepleri")
+    with db_session:
+        request = DebtRequest.select().first()
+        assert request.member_ref.id == member_a and request.created_by_ref.id == world["manager"]
+        assert request.amount == Decimal("2000") and request.number_of_installment == 4 and request.is_waiting()
+        request_id = request.id
+        # Üyeye "adınıza girildi" bildirimi gider; talebi giren yöneticiye "yeni talep" bildirimi gitmez
+        to_member = Notification.select(lambda n: n.web_user_ref.id == world["a"]).first()
+        assert to_member.title == "Adınıza borç talebi girildi"
+        assert to_member.url == f"/sandik/{sid}/u-borc-talepleri"
+        assert Notification.select(lambda n: n.web_user_ref.id == world["manager"]).count() == 0
+
+    page = manager.get(f"/sandik/{sid}/borc-talepleri", base_url=BASE_URL).get_data(as_text=True)
+    assert "eklendi; üyeye bildirim gönderildi" in page and "Sandık Yöneticisi üye adına girdi" in page
+
+    member = _client(app, world["a"])
+    page = member.get(f"/sandik/{sid}/u-borc-talepleri", base_url=BASE_URL).get_data(as_text=True)
+    assert "Sandık Yöneticisi adınıza girdi" in page and "Not: Telefonla istedi" in page
+    assert f"/sandik/{sid}/u-borc-talepleri/{request_id}/iptal" in page
+    assert _form(member, f"/sandik/{sid}/u-borc-talepleri/{request_id}/iptal", _token(member, sid)).status_code == 302
+    with db_session:
+        assert DebtRequest[request_id].status == DebtRequest.STATUS.CANCELLED
+
+
+def test_manager_request_page_needs_write_permission_and_enabled_feature(app, world):
+    sid = world["sandik"]
+    member_a = _member_id(world["a"])
+    add_url = f"/sandik/{sid}/borc-talepleri/ekle"
+    info_url = _api(sid, "yonetici/uye-durumu")
+    member = _client(app, world["a"])
+    assert member.get(add_url, base_url=BASE_URL).status_code in (302, 403)
+    assert member.get(f"{info_url}?uye={member_a}", base_url=BASE_URL).status_code in (302, 403)
+    token = _token(member, sid)
+    assert _form(member, add_url, token, {"member": str(member_a), "amount": "100", "needed_date": SOON,
+                                          "number_of_installment": "1"}).status_code in (302, 403)
+    with db_session:
+        assert DebtRequest.select().count() == 0
+
+    # Seçilen üyenin limiti ve taksit sayısı (yalnızca ipucu); üye sandık kapsamında aranır
+    manager = _client(app, world["manager"])
+    info = manager.get(f"{info_url}?uye={member_a}&tutar=2.000", base_url=BASE_URL).get_json()
+    assert info["max_amount"]["text"] == "3.000 ₺" and info["max_installments"] == 10 and info["waiting_count"] == 0
+    assert info["block_reason"] is None and info["amount"]["value"] == "2000"
+    assert manager.get(f"{info_url}?uye=999999", base_url=BASE_URL).status_code == 404
+    assert manager.get(info_url, base_url=BASE_URL).status_code == 404
+
+    with db_session:
+        from sandik.utils.db_models import Sandik
+        Sandik[sid].is_debt_request_enabled = False
+    assert manager.get(add_url, base_url=BASE_URL).status_code == 404
+    assert "Üye adına talep ekle" not in manager.get(f"/sandik/{sid}/borc-talepleri",
+                                                       base_url=BASE_URL).get_data(as_text=True)
+
+
 def test_feature_is_turned_on_and_off_in_sandik_settings(app, world):
     """Ayar ayrı bir sayfada değil, "Sandık bilgilerini güncelle" formundadır (Muhammed istedi, PR #77)."""
     sid = world["sandik"]

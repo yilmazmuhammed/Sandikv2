@@ -4,17 +4,19 @@ görünümü) bunları çağırır.
 İstek `forms.DebtRequestForm` ile okunur (alanlar elle okunmaz), kurallara uygunluğu `utils.check_request` söyler;
 iki görünümün doğrulaması böylece tektir. CSRF uygulama genelindeki `CSRFProtect` ile `X-CSRFToken` başlığından
 denetlenir; formun kendi `csrf_token` alanı JSON'da olmadığı için burada kapatılır (`meta={"csrf": False}`).
-Yönetici işlemleri (ver/reddet) form gönderen sayfalardır, `page.py`dedir.
+Yönetici işlemleri (üye adına talep, ver/reddet) form gönderen sayfalardır, `page.py`dedir; yöneticinin üye adına
+talep girdiği sayfa seçilen üyenin limitini `yonetici/uye-durumu` ucundan okur.
 """
 from dateutil.relativedelta import relativedelta
-from flask import Blueprint, flash, g, jsonify, url_for
+from flask import Blueprint, abort, flash, g, jsonify, request, url_for
 from flask_login import current_user
 
 from sandik.debt_request import notify, utils
 from sandik.debt_request.exceptions import DebtRequestException
-from sandik.debt_request.forms import DebtRequestForm
+from sandik.debt_request.forms import DebtRequestForm, parse_amount_text
 from sandik.debt_request.requirement import debt_request_enabled_required
-from sandik.sandik.requirement import to_be_member_of_sandik_required
+from sandik.sandik import db as sandik_db
+from sandik.sandik.requirement import sandik_authorization_required, to_be_member_of_sandik_required
 from sandik.utils import rollback_and_reload
 
 debt_request_api_bp = Blueprint('debt_request_api_bp', __name__)
@@ -102,3 +104,22 @@ def member_create_api(sandik_id):
     flash("Talebiniz yöneticiye iletildi. Durumunu bu sayfadan takip edebilirsiniz.", "success")
     return jsonify(result=True, request=utils.describe_request_for_member(debt_request),
                    next_url=url_for("debt_request_page_bp.debt_requests_of_member_page", sandik_id=sandik_id))
+
+
+@debt_request_api_bp.route('borc-talebi/yonetici/uye-durumu')
+@sandik_authorization_required("write")
+@debt_request_enabled_required
+def manager_member_info_api(sandik_id):
+    """Yönetici üye adına talep girerken: seçilen üyenin limiti, bekleyen talepleri, tutar verildiyse en fazla taksit.
+    Üye **sandık kapsamında** aranır (başka sandığın üyesi 404)."""
+    member_id = request.args.get("uye", type=int)
+    member = sandik_db.get_member(id=member_id, sandik_ref=g.sandik) if member_id else None
+    if not member or not member.is_active or not member.web_user_ref:
+        abort(404, "Üye bulunamadı")
+    amount = parse_amount_text(request.args.get("tutar"))
+    info = utils.member_info_for_manager(member, amount=amount)
+    sandik = g.sandik
+    return jsonify(result=True, block_reason=info["block_reason"], waiting_count=info["waiting_count"],
+                   max_amount=_amount_json(sandik, info["max_amount"]),
+                   overdue_amount=_amount_json(sandik, info["overdue_amount"]) if info["overdue_amount"] else None,
+                   amount=_amount_json(sandik, amount), max_installments=info["max_installments"])

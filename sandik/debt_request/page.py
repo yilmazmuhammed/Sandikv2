@@ -4,22 +4,25 @@
 bekleyen ve sonuçlanmış talepleri sunucuda çizer, iptal de oradan yapılır; "Borç iste" (`/sandik/<id>/borc-iste`)
 yalnızca yeni talep içindir: sohbet olarak açılır, düğmeyle form görünümüne geçilir. İki görünüm de `api.py`deki aynı
 JSON uçlarını ve aynı doğrulamayı kullanır; formda tahmin alanlar değiştikçe canlı güncellenir.
-Yönetici tarafı (`/sandik/<id>/borc-talepleri`) bekleyen talepleri ve kasaya göre öneriyi gösterir. Özellik sandık
+Yönetici tarafı (`/sandik/<id>/borc-talepleri`) bekleyen talepleri ve kasaya göre öneriyi gösterir; yönetici
+üye adına da talep girebilir (`/sandik/<id>/borc-talepleri/ekle`). Özellik sandık
 ayarlarından (`Sandık bilgilerini güncelle`) açılıp kapatılır.
 """
 from datetime import date
 
 from dateutil.relativedelta import relativedelta
-from flask import Blueprint, flash, g, redirect, render_template, url_for
+from flask import Blueprint, flash, g, redirect, render_template, request, url_for
 from flask_login import current_user
 from pony.orm import desc
 
 from sandik.debt_request import db, forms, notify, utils
 from sandik.debt_request.exceptions import DebtRequestException
-from sandik.debt_request.requirement import debt_request_required
+from sandik.debt_request.requirement import debt_request_enabled_required, debt_request_required
+from sandik.sandik import db as sandik_db
 from sandik.sandik.requirement import sandik_authorization_required, to_be_member_of_sandik_required
 from sandik.utils import LayoutPI, rollback_and_reload
 from sandik.utils.exceptions import Sandikv2Exception
+from sandik.utils.forms import FormPI
 
 debt_request_page_bp = Blueprint('debt_request_page_bp', __name__, template_folder='templates')
 
@@ -97,6 +100,45 @@ def debt_requests_page(sandik_id):
 
 def _back_to_list(sandik_id):
     return redirect(url_for("debt_request_page_bp.debt_requests_page", sandik_id=sandik_id))
+
+
+@debt_request_page_bp.route('borc-talepleri/ekle', methods=["GET", "POST"])
+@sandik_authorization_required("write")
+@debt_request_enabled_required
+def create_debt_request_by_manager_page(sandik_id):
+    """Yönetici üye adına talep girer (telefonla, yüz yüze istenen borç da sıraya girsin diye). Kurallar üyenin
+    kendi gönderdiği taleple aynıdır (`utils.check_request`); talebi kimin girdiğini `created_by_ref` gösterir."""
+    today = date.today()
+    form = forms.ManagerDebtRequestForm(sandik=g.sandik)
+    form.needed_date.render_kw = {"min": today.isoformat(),
+                                  "max": (today + relativedelta(months=utils.MAX_NEEDED_MONTHS)).isoformat()}
+    if form.validate_on_submit():
+        member = sandik_db.get_member(id=int(form.member.data), sandik_ref=g.sandik)
+        if not member or not member.is_active or not member.web_user_ref:
+            form.member.errors.append("Üye bulunamadı.")
+        else:
+            try:
+                utils.create_request(
+                    member=member, amount=form.amount.data, needed_date=form.needed_date.data,
+                    number_of_installment=form.number_of_installment.data, note=(form.note.data or "").strip(),
+                    created_by=current_user, notify=notify.new_request, by_manager=True,
+                )
+                flash(f"{member.web_user_ref.name_surname} adına {g.sandik.amount_str(form.amount.data)} borç talebi "
+                      f"eklendi; üyeye bildirim gönderildi.", "success")
+                return _back_to_list(sandik_id)
+            except DebtRequestException as e:
+                rollback_and_reload()
+                # Bildirim (flash) değil form hatası: ortak kabukta bildirimler hem üstte hem formda iki kez çıkıyor
+                form.amount.errors.append(str(e))
+    elif not form.is_submitted():
+        form.needed_date.data = today
+        form.number_of_installment.data = 1
+        member_id = request.args.get("uye", type=int)
+        if member_id and str(member_id) in dict(form.member.choices):
+            form.member.data = str(member_id)
+    return render_template("debt_request/create_debt_request_by_manager_page.html",
+                           page_info=FormPI(title="Üye adına borç talebi", form=form,
+                                            active_dropdown="management-debt-requests"))
 
 
 @debt_request_page_bp.route('borc-talepleri/<int:request_id>/ver', methods=["POST"])
