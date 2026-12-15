@@ -17,7 +17,7 @@ hesaba katılmaz; ay bazındadır. Sıradaki her talep için "kasada şimdi var"
 birikir" bulunur ve üyenin istediği tarihle karşılaştırılır.
 """
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Optional
 
@@ -272,17 +272,26 @@ def cash_forecast(sandik, months=FORECAST_MONTHS):
 
 
 def _estimate(need: Decimal, cash: Decimal, forecast, needed_date: date):
-    """Kasada `need` kadar para ne zaman olur? İstenen tarihe yetişir mi?"""
+    """Kasada `need` kadar para ne zaman olur? İstenen tarihe yetişir mi?
+
+    Tahmin ay bazındadır ve bir ayın ödemeleri ay sonuna kadar yapılabilir; yani "X ayında birikir" "X ayının
+    sonunda kasada olur" demektir. Bu yüzden istenen tarihe ancak para istenen aydan **önceki** bir ayda birikiyorsa
+    (ya da istenen gün ayın son günüyse) yetişir. Para istenen ayın içinde birikiyorsa ayın ödemeleri o güne kadar
+    yapılmamış olabilir: `on_time` yanlıştır, `same_month` doğrudur ve ekran "yetişmeyebilir" der.
+    """
     needed_period = period_utils.date_to_period(needed_date)
     if need <= cash:
-        return {"kind": "now", "period": None, "text": "Kasada şu an var", "on_time": True}
+        return {"kind": "now", "period": None, "text": "Kasada şu an var", "on_time": True, "same_month": False}
+    needed_is_month_end = (needed_date + timedelta(days=1)).month != needed_date.month
     for p, amount in forecast:
         if amount >= need:
             text = ("Tahminen bu ay içinde birikir" if p == forecast[0][0]
                     else f"Tahminen {period_utils.period_to_tr_text(p)} içinde birikir")
-            return {"kind": "period", "period": p, "text": text, "on_time": p <= needed_period,
+            on_time = p < needed_period or (p == needed_period and needed_is_month_end)
+            return {"kind": "period", "period": p, "text": text, "on_time": on_time,
+                    "same_month": p == needed_period and not on_time,
                     "period_text": period_utils.period_to_tr_text(p)}
-    return {"kind": "beyond", "period": None, "on_time": False,
+    return {"kind": "beyond", "period": None, "on_time": False, "same_month": False,
             "text": f"{len(forecast) // 12} yıl içinde birikmiyor"}
 
 
@@ -392,7 +401,7 @@ def _member_view_of_item(sandik, item, waiting_count):
     estimate = item.get("estimate")
     if estimate:
         data["estimate"] = {"kind": estimate["kind"], "text": estimate["text"], "on_time": estimate["on_time"],
-                            "period_text": estimate.get("period_text")}
+                            "same_month": estimate["same_month"], "period_text": estimate.get("period_text")}
     return data
 
 
@@ -452,6 +461,9 @@ def estimate_line(estimate, needed_text):
         return "Bu tutar önümüzdeki yıllarda kasada birikmiyor gibi görünüyor ❗"
     if estimate["on_time"]:
         return f"{estimate['text']} — istediğiniz tarihe ({needed_text}) yetişiyor ✅"
+    if estimate.get("same_month"):
+        return (f"{estimate['text']} — ama bu ayın ödemeleri ay sonuna kadar yapılabildiği için istediğiniz tarihe "
+                f"({needed_text}) yetişmeyebilir ⚠️")
     return f"{estimate['text']} — istediğiniz tarihten ({needed_text}) sonra ⏳"
 
 

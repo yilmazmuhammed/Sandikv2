@@ -1496,6 +1496,12 @@ Claude yaptı.
   (henüz oluşmamış aidatlar aktif hisse × üyenin aylık aidatı). Vadesi geçmiş borçlar ve onaylanacak yeni borçların
   taksitleri sayılmaz. Üye de göndermeden önce aynı hesabı görür (`preview_for_member`, veritabanına yazmayan
   `HypotheticalRequest`).
+- **Tahmin ay bazındadır ve "X ayında birikir" "X ayının sonunda kasada olur" demektir** (bir ayın ödemeleri ay sonuna
+  kadar yapılabilir). Bu yüzden "istenen tarihe yetişiyor" (`on_time`) yalnızca para istenen aydan önceki bir ayda
+  birikiyorsa ya da istenen gün ayın son günüyse doğrudur. Para istenen ayın içinde birikiyorsa `same_month` doğrudur ve
+  ekranlar "ama bu ayın ödemeleri ay sonuna kadar yapılabildiği için istediğiniz tarihe yetişmeyebilir ⚠️" der
+  (`utils._estimate`, `estimate_line`; JS'te `estimateLine`). Eskiden ay ay karşılaştırılıyordu ve ayın 15'i istenen
+  talebe "bu ay birikir, yetişiyor" deniyordu (kullanıcı fark etti, 2026-12).
 - **Tahminin göründüğü yerde dört not her zaman yazar** (Muhammed istedi; ekranda `#dr-facts`, tanıtım sayfasında da):
   sıra ve "para şu ay birikir" tahmindir, değişebilir; herkes borcu bu ekrandan istemez, yönetici doğrudan da borç
   verebilir; burada söylenenler sandık ya da yönetici için yükümlülük doğurmaz; borç sırasında sizden önde olan biri
