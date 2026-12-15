@@ -1454,7 +1454,10 @@ Claude yaptı.
 - Özellik sandık başına açılır: **`Sandik.is_debt_request_enabled`** sütunu (taşıma `0003_borc_talebi`, her sandıkta
   kapalı başlar; ayrı ayar tablosu yoktur). **Ayar "Sandık bilgilerini güncelle" formundadır** (`UpdateSandikForm`,
   `update_sandik_page` → `boolean_fields`); oraya sandık detayındaki "Sandık bilgileri"nin kalem simgesinden gidilir,
-  borç talepleri sayfası da bağlantı verir. Kapalıyken üye uçları 404, "Borç iste" sayfası bilgi verir.
+  borç talepleri sayfası da bağlantı verir. Kapalıyken üye uçları 404, "Borç iste" sayfası bilgi verir, "Borç
+  taleplerim" talepleri listelemez ve üyeye borç talebi bildirimi gitmez (`notify`). **Ayar yalnızca üye tarafını
+  kapatır** (kullanıcı istedi, 2026-12): yönetici sayfası, "Üye adına talep ekle", ver/reddet kapalıyken de çalışır;
+  yönetici üyelerin kendisine ilettiği talepleri takip etmek için kullanabilir.
 - **Talep gönderme doğrulaması tektir**: sohbet de form görünümü de aynı JSON uçlarına gider; uçlar isteği
   `DebtRequestForm(meta={"csrf": False})` ile okur (Flask-WTF JSON gövdesini form verisi olarak alır; CSRF global
   `CSRFProtect` ile `X-CSRFToken` başlığından denetlenir) ve kurallara uygunluğu `utils.check_request`e sorar. Sohbet
@@ -1514,7 +1517,8 @@ Claude yaptı.
   (`utils.is_entered_by_manager`: üyenin kendi hesabı değilse); ayrı sütun yoktur. Yönetici kartında "X üye adına
   girdi", üyenin sayfasında "X adınıza girdi" yazar. Bildirim: üyeye "Adınıza borç talebi girildi"; "Yeni borç
   talebi" bildirimi talebi girene (üye ya da yönetici) gitmez, diğer yöneticilere gider. Üye bu talebi kendi
-  talebi gibi iptal edebilir.
+  talebi gibi iptal edebilir. Özellik üyelere kapalıyken de girilebilir (`check_request(by_manager=True)` açık/kapalıya
+  bakmaz; sayfa ve ipucu ucu `debt_request_enabled_required` taşımaz); o zaman üyeye bildirim gitmez.
 - Onay, yöneticinin elle para çıkışı girdiği sayfadaki doğrulamayı (`validate_money_transaction_for_expense`) ve
   `add_money_transaction`ı kullanır; ayrı bir borç yazma yolu yoktur.
 - Bildirim yalnızca site bildirimidir (`create_notification`): yöneticilere yeni talep (talebi girene değil), üyeye

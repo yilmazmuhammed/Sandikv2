@@ -75,7 +75,12 @@
     <b>Üye adına girilen talep:</b>
     <ul>
       <li>Üyenin kendi gönderdiği talep gibi sıraya girer; limit ve taksit sayısı aynı sandık kurallarından gelir.</li>
+      {% if g.sandik.is_debt_request_enabled %}
       <li>Üyeye bildirim gider; talebi “Borç taleplerim” sayfasında görür, isterse iptal eder.</li>
+      {% else %}
+      <li>Borç talebi bu sandıkta üyelere kapalı: talep yalnızca sizin takibiniz içindir, üye görmez ve bildirim
+        almaz.</li>
+      {% endif %}
       <li>Talepler sayfasında kimin girdiği yazar.</li>
     </ul>
     <a href="{{ url_for('debt_request_page_bp.debt_requests_page', sandik_id=g.sandik.id) }}">Borç taleplerine dön</a>

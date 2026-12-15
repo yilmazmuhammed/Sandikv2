@@ -23,7 +23,8 @@ def new_request(request: DebtRequest):
     """Yöneticilere yeni talep bildirimi; talebi giren kişiye (üye ya da üye adına giren yönetici) gitmez.
 
     Talebi yönetici üye adına girdiyse üyeye de "adınıza talep girildi" bildirimi gider: talebi "Borç taleplerim"de
-    görür, isterse iptal eder.
+    görür, isterse iptal eder. Özellik üyelere kapalıysa üyeye bildirim gitmez (yönetici talepleri kendi takibi için
+    giriyordur, üye "Borç taleplerim"i göremez).
     """
     sandik = request.sandik_ref
     member_web_user = request.member_ref.web_user_ref
@@ -41,7 +42,7 @@ def new_request(request: DebtRequest):
     for manager in managers_of(sandik):
         if manager != creator:
             general_db.create_notification(to_web_user=manager, title=title, text=text, url=url)
-    if by_manager:
+    if by_manager and sandik.is_debt_request_enabled:
         general_db.create_notification(
             to_web_user=member_web_user, title="Adınıza borç talebi girildi",
             text=f"{creator.name_surname}, {sandik.name} sandığında adınıza {details} borç talebi girdi. "
@@ -52,7 +53,7 @@ def new_request(request: DebtRequest):
 def resolved(request: DebtRequest):
     sandik = request.sandik_ref
     web_user = request.member_ref.web_user_ref
-    if not web_user:
+    if not web_user or not sandik.is_debt_request_enabled:  # özellik kapalıyken üye talepleri görmez
         return
     if request.is_given():
         title = "Borç talebiniz karşılandı"

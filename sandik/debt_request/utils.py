@@ -145,12 +145,13 @@ def check_request(member, amount: Decimal, needed_date: date = None, number_of_i
     Kasada para olup olmaması burada sorun sayılmaz: para yoksa talep bekleme listesine girer.
     `needed_date` verilmezse tarih kontrol edilmez (sohbette tutar tarihten önce sorulur).
     Yöneticinin üye adına girdiği talep (`by_manager`) aynı kurallara bakar; yalnızca metinler yöneticiye yazılır.
+    Özellik üyelere kapalı olsa da yönetici talep girebilir: talepleri kendisi takip etmek için kullanır.
     """
     sandik = member.sandik_ref
     max_amount, block_reason = limit_state(member, by_manager=by_manager)
     info = {"max_amount": max_amount, "max_installments": None}
 
-    if not sandik.is_debt_request_enabled:
+    if not sandik.is_debt_request_enabled and not by_manager:
         return ["Bu sandıkta borç talebi özelliği açık değil."], info
     if block_reason:
         return [block_reason], info

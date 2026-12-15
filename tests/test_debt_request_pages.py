@@ -325,7 +325,7 @@ def test_manager_enters_a_request_for_a_member(app, world):
         assert DebtRequest[request_id].status == DebtRequest.STATUS.CANCELLED
 
 
-def test_manager_request_page_needs_write_permission_and_enabled_feature(app, world):
+def test_manager_request_page_needs_write_permission(app, world):
     sid = world["sandik"]
     member_a = _member_id(world["a"])
     add_url = f"/sandik/{sid}/borc-talepleri/ekle"
@@ -347,12 +347,45 @@ def test_manager_request_page_needs_write_permission_and_enabled_feature(app, wo
     assert manager.get(f"{info_url}?uye=999999", base_url=BASE_URL).status_code == 404
     assert manager.get(info_url, base_url=BASE_URL).status_code == 404
 
+
+
+def test_manager_tracks_requests_when_the_feature_is_closed_to_members(app, world):
+    """Özellik üyelere kapalıyken yönetici üyelerin taleplerini kendisi takip etmek için girebilir (kullanıcı istedi):
+    sayfa ve ipucu açılır, talep sıraya girer ve verilebilir; üye talepleri görmez ve bildirim almaz."""
+    from sandik.utils.db_models import Notification, Sandik
+    sid = world["sandik"]
+    member_a = _member_id(world["a"])
+    add_url = f"/sandik/{sid}/borc-talepleri/ekle"
     with db_session:
-        from sandik.utils.db_models import Sandik
         Sandik[sid].is_debt_request_enabled = False
-    assert manager.get(add_url, base_url=BASE_URL).status_code == 404
-    assert "Üye adına talep ekle" not in manager.get(f"/sandik/{sid}/borc-talepleri",
-                                                       base_url=BASE_URL).get_data(as_text=True)
+
+    manager = _client(app, world["manager"])
+    page = manager.get(f"/sandik/{sid}/borc-talepleri", base_url=BASE_URL).get_data(as_text=True)
+    assert "Üye adına talep ekle" in page and "üyelere kapalı" in page
+    page = manager.get(add_url, base_url=BASE_URL).get_data(as_text=True)
+    assert "talep yalnızca sizin takibiniz içindir" in page
+    info = manager.get(f"{_api(sid, 'yonetici/uye-durumu')}?uye={member_a}", base_url=BASE_URL).get_json()
+    assert info["max_amount"]["text"] == "3.000 ₺"
+    token = re.search(r'<meta name="csrf-token" content="([^"]+)"', page).group(1)
+
+    response = _form(manager, add_url, token, {"member": str(member_a), "amount": "2.000", "needed_date": SOON,
+                                               "number_of_installment": "4"})
+    assert response.status_code == 302
+    page = manager.get(f"/sandik/{sid}/borc-talepleri", base_url=BASE_URL).get_data(as_text=True)
+    assert "borç talebi eklendi." in page and "üyeye bildirim" not in page and "Parayı gönderdim, işle" in page
+    with db_session:
+        request_id = DebtRequest.select().first().id
+    assert _form(manager, f"/sandik/{sid}/borc-talepleri/{request_id}/ver", token).status_code == 302
+    with db_session:
+        assert DebtRequest[request_id].is_given()
+        assert Notification.select(lambda n: n.web_user_ref.id == world["a"]).count() == 0
+
+    # Üye kendi talebini gönderemez ve girilen talebi "Borç taleplerim"de görmez
+    member = _client(app, world["a"])
+    page = member.get(f"/sandik/{sid}/u-borc-talepleri", base_url=BASE_URL).get_data(as_text=True)
+    assert "henüz açılmadı" in page and "2.000 ₺" not in page and "Geçmiş talepleriniz" not in page
+    assert _json(member, _api(sid, "gonder"), {"amount": "500", "needed_date": SOON, "number_of_installment": 1},
+                 _token(member, sid)).status_code == 404
 
 
 def test_feature_is_turned_on_and_off_in_sandik_settings(app, world):

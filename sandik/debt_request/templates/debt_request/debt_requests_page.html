@@ -99,13 +99,15 @@
 
     {% if not g.sandik.is_debt_request_enabled %}
     <div class="alert alert-info">
-      Borç talebi bu sandıkta kapalı; üyeler "Borç taleplerim" menüsünü görmüyor.
-      {% if g.can_write %}<a class="dr-help-link" href="{{ url_for('sandik_page_bp.update_sandik_page', sandik_id=g.sandik.id) }}">Sandık bilgilerini güncelle</a> sayfasından açabilirsiniz.{% endif %}
+      Borç talebi bu sandıkta üyelere kapalı: üyeler talep gönderemiyor, “Borç taleplerim” menüsünü görmüyor ve
+      talepler için bildirim almıyor. {% if g.can_write %}Üyelerin size ilettiği talepleri takip etmek için yine de
+      <b>Üye adına talep ekle</b> ile buraya girebilirsiniz. Üyelere açmak isterseniz
+      <a class="dr-help-link" href="{{ url_for('sandik_page_bp.update_sandik_page', sandik_id=g.sandik.id) }}">Sandık bilgilerini güncelle</a> sayfasından açabilirsiniz.{% endif %}
       <a class="dr-help-link" href="{{ url_for('intro_page_bp.debt_request_intro_page') }}">Borç talebi nasıl işler?</a>
     </div>
     {% endif %}
 
-    {% if g.can_write and g.sandik.is_debt_request_enabled %}
+    {% if g.can_write %}
     <div class="dr-top">
       <a class="btn btn-primary btn-sm" href="{{ url_for('debt_request_page_bp.create_debt_request_by_manager_page', sandik_id=g.sandik.id) }}">
         <i class="fa-solid fa-plus"></i> Üye adına talep ekle</a>
@@ -121,7 +123,7 @@
     <h4 class="m-t-none">Şimdi verilebilir</h4>
     {% if g.plan.ready %}
       <p class="text-muted text-xs">Kasaya ve sıraya göre karşılanabilen talepler. Parayı gönderdikten sonra
-        “işle”ye basın: para çıkışı ve taksitler sandığa yazılır, üyeye bildirim gider.</p>
+        “işle”ye basın: para çıkışı ve taksitler sandığa yazılır{% if g.sandik.is_debt_request_enabled %}, üyeye bildirim gider{% endif %}.</p>
       {% for item in g.plan.ready %}{{ request_card(item, True) }}{% endfor %}
     {% else %}
       <p class="text-muted">Şu an kasanın karşılayabildiği bekleyen talep yok.</p>

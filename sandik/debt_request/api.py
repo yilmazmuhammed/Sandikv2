@@ -108,7 +108,6 @@ def member_create_api(sandik_id):
 
 @debt_request_api_bp.route('borc-talebi/yonetici/uye-durumu')
 @sandik_authorization_required("write")
-@debt_request_enabled_required
 def manager_member_info_api(sandik_id):
     """Yönetici üye adına talep girerken: seçilen üyenin limiti, bekleyen talepleri, tutar verildiyse en fazla taksit.
     Üye **sandık kapsamında** aranır (başka sandığın üyesi 404)."""

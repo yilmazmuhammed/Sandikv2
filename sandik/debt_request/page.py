@@ -17,7 +17,7 @@ from pony.orm import desc
 
 from sandik.debt_request import db, forms, notify, utils
 from sandik.debt_request.exceptions import DebtRequestException
-from sandik.debt_request.requirement import debt_request_enabled_required, debt_request_required
+from sandik.debt_request.requirement import debt_request_required
 from sandik.sandik import db as sandik_db
 from sandik.sandik.requirement import sandik_authorization_required, to_be_member_of_sandik_required
 from sandik.utils import LayoutPI, rollback_and_reload
@@ -38,7 +38,9 @@ debt_request_page_bp = Blueprint('debt_request_page_bp', __name__, template_fold
 @to_be_member_of_sandik_required
 def debt_requests_of_member_page(sandik_id):
     """Üyenin talepleri: bekleyenler (sıra, tahmin, iptal) ve sonuçlanmışlar. Talep açma ayrı sayfadır."""
-    g.requests = utils.get_member_requests(g.member)
+    # Özellik kapalıyken üye talepleri görmez (yönetici onları kendi takibi için girmiş olabilir)
+    g.requests = (utils.get_member_requests(g.member) if g.sandik.is_debt_request_enabled
+                  else {"waiting": [], "resolved": []})
     return render_template("debt_request/debt_requests_of_member_page.html",
                            page_info=LayoutPI(title="Borç taleplerim", active_dropdown="member-debt-request"))
 
@@ -104,10 +106,11 @@ def _back_to_list(sandik_id):
 
 @debt_request_page_bp.route('borc-talepleri/ekle', methods=["GET", "POST"])
 @sandik_authorization_required("write")
-@debt_request_enabled_required
 def create_debt_request_by_manager_page(sandik_id):
     """Yönetici üye adına talep girer (telefonla, yüz yüze istenen borç da sıraya girsin diye). Kurallar üyenin
-    kendi gönderdiği taleple aynıdır (`utils.check_request`); talebi kimin girdiğini `created_by_ref` gösterir."""
+    kendi gönderdiği taleple aynıdır (`utils.check_request`); talebi kimin girdiğini `created_by_ref` gösterir.
+    Özellik üyelere kapalıyken de açılır: yönetici üyelerin taleplerini kendisi takip etmek için kullanabilir; o
+    zaman üyeler talepleri görmez ve bildirim almaz (`notify`)."""
     today = date.today()
     form = forms.ManagerDebtRequestForm(sandik=g.sandik)
     form.needed_date.render_kw = {"min": today.isoformat(),
@@ -124,7 +127,8 @@ def create_debt_request_by_manager_page(sandik_id):
                     created_by=current_user, notify=notify.new_request, by_manager=True,
                 )
                 flash(f"{member.web_user_ref.name_surname} adına {g.sandik.amount_str(form.amount.data)} borç talebi "
-                      f"eklendi; üyeye bildirim gönderildi.", "success")
+                      f"eklendi" + ("; üyeye bildirim gönderildi." if g.sandik.is_debt_request_enabled else "."),
+                      "success")
                 return _back_to_list(sandik_id)
             except DebtRequestException as e:
                 rollback_and_reload()
