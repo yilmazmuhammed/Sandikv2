@@ -34,6 +34,15 @@ def _request_form():
     return DebtRequestForm(meta={"csrf": False})
 
 
+def _plan_response(sandik, info):
+    """Borcun hisselere bölünüşü: `parts` (bölünmüyorsa tek parça), `uniform` (taksit bir kez mi seçilir),
+    `max_installments` (yalnızca uniform ise), `split_text` (bölünüyorsa üyeye söylenecek cümle)."""
+    plan = info.get("plan")
+    return {"max_installments": info.get("max_installments"), "split_text": info.get("split_text", ""),
+            "parts": utils.plan_json(sandik, plan) if plan else [],
+            "uniform": utils.is_uniform(plan) if plan else True}
+
+
 @debt_request_api_bp.route('borc-talebi/durum')
 @to_be_member_of_sandik_required
 def member_status_api(sandik_id):
@@ -56,11 +65,11 @@ def member_check_api(sandik_id):
     """Tutar kurallara uygun mu? Okunan tutar ("5.000 ₺") ve yapılabilecek en fazla taksit sayısı da döner."""
     form = _request_form()
     problems = form.validate_fields("amount")
-    info = {"max_installments": None, "installment_split": ""}
+    info = {}
     if not problems:
         problems, info = utils.check_request(g.member, amount=form.amount.data)
     return jsonify(result=not problems, problems=problems, amount=_amount_json(g.sandik, form.amount.data),
-                   max_installments=info["max_installments"], installment_split=info["installment_split"])
+                   **_plan_response(g.sandik, info))
 
 
 @debt_request_api_bp.route('borc-talebi/tahmin', methods=["POST"])
@@ -70,14 +79,13 @@ def member_preview_api(sandik_id):
     """Göndermeden önce: talep edenler arasında kaçıncı olur, para istenen tarihte birikir mi?"""
     form = _request_form()
     problems = form.validate_fields("amount", "needed_date")
-    info = {"max_installments": None, "installment_split": ""}
+    info = {}
     if not problems:
         problems, info = utils.check_request(g.member, amount=form.amount.data)
         date_problem = utils.check_needed_date(form.needed_date.data)
         if date_problem:
             problems.append(date_problem)
-    response = {"amount": _amount_json(g.sandik, form.amount.data), "max_installments": info["max_installments"],
-                "installment_split": info["installment_split"]}
+    response = {"amount": _amount_json(g.sandik, form.amount.data), **_plan_response(g.sandik, info)}
     if problems:
         return jsonify(result=False, problems=problems, **response)
     return jsonify(result=True, needed_date=utils.date_text(form.needed_date.data), **response,
@@ -96,8 +104,10 @@ def member_create_api(sandik_id):
         debt_request = utils.create_request(
             member=g.member, amount=form.amount.data, needed_date=form.needed_date.data,
             number_of_installment=form.number_of_installment.data, note=(form.note.data or "").strip(),
-            created_by=current_user, notify=notify.new_request,
+            created_by=current_user, notify=notify.new_request, share_installments=form.share_installments_list(),
         )
+    except ValueError as e:
+        return _json_error(str(e))
     except DebtRequestException as e:
         rollback_and_reload()
         return _json_error(str(e))
@@ -122,5 +132,4 @@ def manager_member_info_api(sandik_id):
     return jsonify(result=True, block_reason=info["block_reason"], waiting_count=info["waiting_count"],
                    max_amount=_amount_json(sandik, info["max_amount"]),
                    overdue_amount=_amount_json(sandik, info["overdue_amount"]) if info["overdue_amount"] else None,
-                   amount=_amount_json(sandik, amount), max_installments=info["max_installments"],
-                   installment_split=info["installment_split"])
+                   amount=_amount_json(sandik, amount), **_plan_response(sandik, info))

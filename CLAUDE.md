@@ -1478,15 +1478,19 @@ Claude yaptı.
   bekleyenlerin toplamı limiti geçebilir, çünkü üye her birinin tarihinde o limite ulaşmış olabilir. Sıra planında
   da aynı üyenin öndeki talebi verilmiş sayılmaz. Talepten sonra limit düşerse limiti aşan talep "limit aşıldı" olur.
   Taksit sayısı 1 ile kuralın verdiği en fazla sayı arasında serbesttir.
-- **Taksit sayısı hisse hisse hesaplanır** (kullanıcı fark etti, 2026-12: toplam tutarın kuralına bakılıyordu; 2 hisseli
-  üyenin 6.000'lik talebine 6.000'in taksit sayısı veriliyordu, oysa borç 2 × 3.000 olarak yazılır). Borç, yöneticinin
-  elle verdiği borçtaki gibi hisselere bölünür (`transaction/utils.py → split_debt_over_shares`; `borrow_debt` ve
-  `get_debt_distribution` de bunu kullanır) ve her hissenin en fazla taksiti **kendi payının** kuralından gelir
-  (`utils.installment_plan`; hisse limiti burada kasadan bağımsızdır). Seçilebilecek en fazla sayı hisselerin en
-  yükseğidir; seçilen sayı bir hissenin sınırını aşarsa o hisse kendi sınırıyla taksitlendirilir (onayda
-  `add_money_transaction(..., limit_installments_to_rule=True)`; taksit sayısı toplam tutarla denetlenmez). Borç
-  birden çok hisseye bölünüyorsa sohbet, form, yöneticinin üye adına talep ekranı ve talepler sayfasındaki kart bunu
-  yazar (`installment_split_text`, uçlarda `installment_split`).
+- **Tek hisseye sığmayan talep hisselere bölünür ve üyeye açıkça söylenir** (kullanıcı istedi, 2026-12; ilk sürüm toplam
+  tutarın taksit kuralına bakıyordu, oysa borç hisse hisse ayrı borçlar olarak yazılır). Bölme, yöneticinin elle verdiği
+  borçtakiyle aynıdır (`transaction/utils.py → split_debt_over_shares`; `borrow_debt` ve `get_debt_distribution` de bunu
+  kullanır). Her parçanın taksit sınırı **kendi tutarının** kuralından gelir (`utils.installment_plan`; hisse limiti
+  burada kasadan bağımsızdır). Ekran "Bu tutar tek hissenize sığmıyor; 2 ayrı borç olarak yazılır: 1. hisseden ...,
+  2. hisseden ..." der (`split_text`). **Parçaların sınırı aynıysa taksit bir kez sorulur** ve hepsine uygulanır;
+  **farklıysa her hisse için ayrı sorulur** (`is_uniform`, `resolve_installments`; uçlara `share_installments` =
+  "15,5", bölünüş sırasıyla; tek sayı o durumda reddedilir). Bölünüş ve seçimler **`DebtRequestPart`** tablosunda
+  durur (talep tablosuna sütun eklenmedi, Pony yeni tabloyu kendisi kurar; JSON yedeğinde de var);
+  `DebtRequest.number_of_installment` parçaların en büyüğüdür. Onayda borçlar aynen yazılır
+  (`debt_parts_for_approval` → `add_money_transaction(..., debt_parts=[(hisse, tutar, taksit)])`); arada hisse limiti ya
+  da taksit kuralı değiştiyse onay hata verir, yönetici talebi reddedip yenisini ister. Bölünmemiş talep onayda da tek
+  hisseye sığmalıdır. Taksitler her yerde `installments_text` / `installments_short` ile yazılır ("5 + 2").
 - **Durumlar yalnızca bekliyor / reddedildi / iptal edildi**dir; "verildi"yi `money_transaction_ref` gösterir
   (`DebtRequest.is_given()`, `is_waiting()`, `status_str()`). **"Bekliyor" koşulu sorgularda elle yazılmaz**,
   `r.is_waiting()` kullanılır (`db.py`, `Sandik.waiting_debt_requests_count`); bu yüzden gövdesi tek ifadedir ve sabiti

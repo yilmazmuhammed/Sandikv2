@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 from pony.orm import desc, flush  # ponyorm order_by icin lambda string'inde 'desc' fonksiyonu kullaniliyor
 
@@ -95,16 +96,18 @@ def get_debt_distribution(amount, member, share=None):
 
 
 def borrow_debt(amount, money_transaction, created_by, number_of_installment=None, share=None, start_period=None,
-                limit_installments_to_rule=False):
+                debt_parts=None):
     """Borcu hisselere bölüp yazar (`split_debt_over_shares`). `number_of_installment` verilmezse her hissenin borcu
-    kendi tutarının kuralındaki en fazla taksitle yazılır. `limit_installments_to_rule`: verilen sayı bir hissenin
-    payının kuralını aşıyorsa o hisse kendi sınırıyla taksitlendirilir (borç talebi: üye "en fazla N taksit" der)."""
+    kendi tutarının kuralındaki en fazla taksitle yazılır. `debt_parts`: bölme hazır verilir,
+    `[(hisse, tutar, taksit sayısı), ...]` (borç talebinde üye her hissenin taksitini kendisi seçer)."""
     member = money_transaction.member_ref
-    for part_share, part_amount in _debt_parts(amount=amount, member=member, share=share):
-        part_installments = number_of_installment
-        if number_of_installment and limit_installments_to_rule:
-            part_installments = min(number_of_installment, sandik_preferences.max_number_of_installment(
-                sandik=member.sandik_ref, amount=part_amount))
+    if debt_parts is None:
+        debt_parts = [(part_share, part_amount, number_of_installment)
+                      for part_share, part_amount in _debt_parts(amount=amount, member=member, share=share)]
+    if sum((part[1] for part in debt_parts), Decimal(0)) != amount:
+        raise Exception(f"ERRCODE: 0020, RA: {amount}, MSG: Borcun hisselere bölünmesinde beklenmedik bir hata ile "
+                        f"karşılaşıldı. Lütfen site yöneticisi ile iletişime geçiniz.")
+    for part_share, part_amount, part_installments in debt_parts:
         db.create_debt(amount=part_amount, money_transaction=money_transaction, created_by=created_by,
                        share=part_share, number_of_installment=part_installments, start_period=start_period)
 
@@ -154,7 +157,7 @@ def add_revenue_transactions(money_transaction, pay_future_payments, created_by,
 
 def add_expense_transactions(money_transaction, use_untreated_amount, created_by,
                              number_of_installment=None, share=None, start_period=None,
-                             limit_installments_to_rule=False):
+                             debt_parts=None):
     member = money_transaction.member_ref
     remaining_amount = money_transaction.amount
 
@@ -173,7 +176,7 @@ def add_expense_transactions(money_transaction, use_untreated_amount, created_by
     if remaining_amount > 0:
         borrow_debt(amount=remaining_amount, money_transaction=money_transaction, created_by=created_by,
                     number_of_installment=number_of_installment, share=share, start_period=start_period,
-                    limit_installments_to_rule=limit_installments_to_rule)
+                    debt_parts=debt_parts)
 
     return True
 
@@ -196,7 +199,7 @@ def resolve_pay_future_payments(member: Member, answer):
 
 def add_money_transaction(member, created_by, use_untreated_amount, pay_future_payments, creation_type, payments=None,
                           number_of_installment=None, share=None, dont_treate=False, start_period=None,
-                          limit_installments_to_rule=False, **kwargs):
+                          debt_parts=None, **kwargs):
     money_transaction = db.create_money_transaction(member_ref=member, is_fully_distributed=False,
                                                     creation_type=creation_type, created_by=created_by, **kwargs)
     if money_transaction.type == MoneyTransaction.TYPE.REVENUE and not dont_treate:
@@ -209,7 +212,7 @@ def add_money_transaction(member, created_by, use_untreated_amount, pay_future_p
         #  alınabiliyor mu diye kontrol et.
         add_expense_transactions(money_transaction=money_transaction, use_untreated_amount=use_untreated_amount,
                                  created_by=created_by, number_of_installment=number_of_installment, share=share,
-                                 start_period=start_period, limit_installments_to_rule=limit_installments_to_rule)
+                                 start_period=start_period, debt_parts=debt_parts)
     return money_transaction
 
 

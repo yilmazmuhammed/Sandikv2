@@ -6,7 +6,7 @@ import pytest
 from pony.orm import db_session, flush
 
 from sandik.debt_request import db as dr_db, forms, utils
-from sandik.debt_request.exceptions import DebtRequestIsNotWaiting
+from sandik.debt_request.exceptions import DebtRequestIsNotWaiting, InvalidDebtRequest
 from sandik.transaction import utils as transaction_utils
 from sandik.utils import period as period_utils
 from sandik.utils.db_models import DebtRequest, MoneyTransaction, SandikRule
@@ -398,40 +398,75 @@ def setup_share_installment_rules():
 
 @db_session
 def test_installments_are_counted_per_share_not_on_the_total():
-    """Borç hisselere bölünür, her hissenin taksiti kendi payının kuralından gelir (kullanıcı fark etti, 2026-12):
-    2 hisseli üyenin 6.000'lik talebi 2 x 3.000'dir, 3.000'in kuralı 5 taksittir; toplamın kuralı (10) değil."""
+    """Borç hisselere bölünür, her parçanın taksit sınırı kendi tutarının kuralından gelir (kullanıcı fark etti,
+    2026-12): 2 hisseli üyenin 6.000'lik talebi 2 x 3.000'dir, 3.000'in kuralı 5 taksittir; toplamın kuralı (10) değil.
+    Sınırlar aynıysa taksit bir kez seçilir ve iki borca da uygulanır."""
     admin, sandik = setup_share_installment_rules()
     member = add_member_with_two_shares(sandik, admin, paid_per_share=Decimal("1000"))  # hisse başına limit 3.000
+    add_member(sandik, admin, paid=Decimal("5000"))
 
     problems, info = utils.check_request(member, Decimal("6000"), SOON, 5)
-    assert problems == [] and info["max_installments"] == 5
-    assert "1. hisse 3.000 ₺: en fazla 5 taksit" in info["installment_split"]
+    assert problems == [] and info["max_installments"] == 5 and info["installments"] == [5, 5]
+    assert "2 ayrı borç" in info["split_text"] and "bir kez seçilir" in info["split_text"]
     problems, _ = utils.check_request(member, Decimal("6000"), SOON, 10)
     assert any("en fazla 5 taksit" in p for p in problems)
 
+    request = utils.create_request(member, Decimal("6000"), SOON, 4, created_by=member.web_user_ref)
+    flush()
+    utils.approve_request(request, approved_by=admin)
+    flush()
+    assert sorted((d.amount, d.number_of_installment) for d in member.get_unpaid_debts()) == \
+        [(Decimal("3000"), 4), (Decimal("3000"), 4)]
+
     # Tek hisseye sığan talep bölünmez, anlatım da yazılmaz
-    problems, info = utils.check_request(member, Decimal("2000"), SOON, 5)
-    assert problems == [] and info["max_installments"] == 5 and info["installment_split"] == ""
+    problems, info = utils.check_request(add_member_with_two_shares(sandik, admin, Decimal("1000")),
+                                         Decimal("2000"), SOON, 5)
+    assert problems == [] and info["max_installments"] == 5 and info["split_text"] == ""
 
 
 @db_session
-def test_uneven_split_caps_each_share_by_its_own_rule_when_given():
+def test_different_share_limits_are_chosen_one_by_one():
+    """Parçaların taksit sınırı farklıysa üye her hisse için ayrı seçer (kullanıcı istedi, 2026-12); seçim talepte
+    saklanır, onayda borçlar aynen yazılır."""
     admin, sandik = setup_share_installment_rules()
     member = add_member_with_two_shares(sandik, admin, paid_per_share=Decimal("1000"))
-    add_member(sandik, admin, paid=Decimal("5000"))  # kasada para olsun
+    add_member(sandik, admin, paid=Decimal("5000"))
 
-    # 4.000 = 3.000 (en fazla 5) + 1.000 (en fazla 3); seçilebilecek en fazla sayı 5
-    problems, info = utils.check_request(member, Decimal("4000"), SOON, 5)
-    assert problems == [] and info["max_installments"] == 5
-    assert "kendi sınırıyla" in info["installment_split"]
+    # 4.000 = 1. hisseden 3.000 (en fazla 5) + 2. hisseden 1.000 (en fazla 3)
+    problems, info = utils.check_request(member, Decimal("4000"))
+    assert problems == [] and info["max_installments"] is None
+    assert [(p["amount"], p["max_installments"]) for p in info["plan"]] == [(Decimal("3000"), 5), (Decimal("1000"), 3)]
+    assert "Her birinin taksit sayısı ayrı seçilir" in info["split_text"]
 
-    request = utils.create_request(member, Decimal("4000"), SOON, 5, created_by=member.web_user_ref)
+    problems, _ = utils.check_request(member, Decimal("4000"), SOON, 3)
+    assert any("ayrı seçiniz" in p for p in problems)
+    problems, _ = utils.check_request(member, Decimal("4000"), SOON, share_installments=[5, 4])
+    assert any("1.000 ₺ için en fazla 3 taksit" in p for p in problems)
+
+    request = utils.create_request(member, Decimal("4000"), SOON, None, created_by=member.web_user_ref,
+                                   share_installments=[5, 2])
     flush()
-    assert "1.000 ₺: 3 taksit" in utils.request_installment_split(request)
+    assert request.number_of_installment == 5
+    assert utils.installments_text(request) == "1. hisseden 3.000 ₺ 5 taksit + 2. hisseden 1.000 ₺ 2 taksit"
     utils.approve_request(request, approved_by=admin)
     flush()
-    debts = sorted(member.get_unpaid_debts(), key=lambda d: d.amount)
-    assert [(d.amount, d.number_of_installment) for d in debts] == [(Decimal("1000"), 3), (Decimal("3000"), 5)]
+    assert sorted((d.amount, d.number_of_installment) for d in member.get_unpaid_debts()) == \
+        [(Decimal("1000"), 2), (Decimal("3000"), 5)]
+
+
+@db_session
+def test_split_request_is_refused_if_share_limits_changed():
+    admin, sandik = setup_share_installment_rules()
+    member = add_member_with_two_shares(sandik, admin, paid_per_share=Decimal("1000"))
+    add_member(sandik, admin, paid=Decimal("5000"))
+    request = utils.create_request(member, Decimal("4000"), SOON, None, created_by=member.web_user_ref,
+                                   share_installments=[5, 3])
+    flush()
+    for rule in sandik.sandik_rules_set.filter(lambda r: r.type == SandikRule.TYPE.MAX_AMOUNT_OF_DEBT):
+        rule.value_formula = "{hisse_toplam_aidat}*2"
+    flush()
+    with pytest.raises(InvalidDebtRequest):
+        utils.approve_request(request, approved_by=admin)
 
 
 @db_session

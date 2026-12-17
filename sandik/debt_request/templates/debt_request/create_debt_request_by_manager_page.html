@@ -13,6 +13,8 @@
     #dr-member-info { font-size: 12.5px; margin-top: 6px; color: #5b6670; }
     #dr-member-info .warn { color: #a12a2a; }
     #dr-installment-info { font-size: 12.5px; margin-top: 6px; color: #5b6670; }
+    .dr-split-info { font-size: 13px; color: #1f4f7a; background: #eef5fc; border: 1px solid #cfe2f5; border-radius: 6px;
+                     padding: 8px 12px; max-width: 600px; margin: 0 auto 15px; }
     .dr-manager-note { font-size: 12.5px; color: #5b6670; background: #f6f8fa; border: 1px solid #e1e4e8;
                        border-radius: 6px; padding: 8px 12px; max-width: 600px; margin: 0 auto 15px; }
     .dr-manager-note ul { margin: 4px 0 0; padding-left: 18px; }
@@ -28,12 +30,50 @@
       const $member = $("#member"), $amount = $("#amount"), $installment = $("#number_of_installment");
       const $memberInfo = $('<div id="dr-member-info"></div>').insertAfter($member);
       const $installmentInfo = $('<div id="dr-installment-info"></div>').insertAfter($installment);
+      // Borç hisselere bölünüp sınırlar farklıysa tek taksit alanı gizlenir, her hisse için ayrı alan çıkar;
+      // gönderirken değerler gizli `share_installments` alanına virgülle yazılır (sırası borcun bölünüş sırası)
+      const $hidden = $("#share_installments");
+      const $installmentGroup = $installment.closest(".form-group");
+      const $shareInst = $('<div class="dr-share-inst"></div>').insertAfter($installmentGroup);
+      const $splitInfo = $('<div class="dr-split-info"></div>').insertBefore($shareInst).hide();
+      let perShare = false, shareKey = "";
+      const initial = ($hidden.val() || "").split(",");
+
+      function renderShareInputs(data) {
+        const parts = data.parts || [];
+        perShare = parts.length > 1 && data.uniform === false;
+        $installmentGroup.toggle(!perShare);
+        const key = perShare ? JSON.stringify(parts) : "";
+        if (key === shareKey) {
+          return;
+        }
+        const previous = shareKey ? $shareInst.find("input").map(function () { return this.value; }).get() : initial;
+        shareKey = key;
+        $shareInst.empty();
+        if (!perShare) {
+          return;
+        }
+        parts.forEach(function (part, i) {
+          const $group = $('<div class="form-group"><div class="col-lg-3 control-label"></div><div class="col-lg-9"></div></div>');
+          $group.find(".control-label").text(part.share_order + ". hisseden " + part.amount.text + " · taksit*");
+          $('<input type="number" class="form-control" min="1" inputmode="numeric">')
+            .attr({max: part.max_installments, placeholder: "1 - " + part.max_installments})
+            .val(previous.length === parts.length ? previous[i] : "")
+            .appendTo($group.find(".col-lg-9"));
+          $shareInst.append($group);
+        });
+      }
+
+      $installment.closest("form").on("submit", function () {
+        $hidden.val(perShare ? $shareInst.find("input").map(function () { return this.value.trim(); }).get().join(",") : "");
+      });
       let lastRequest = 0;
 
       function refresh() {
         const memberId = $member.val();
         $memberInfo.empty();
         $installmentInfo.empty();
+        $splitInfo.empty().hide();
         if (!memberId) {
           return;
         }
@@ -56,10 +96,11 @@
               $("<div></div>").text("Geçmiş aylardan " + data.overdue_amount.text + " ödenmemiş ödemesi var.")
                 .appendTo($memberInfo);
             }
+            renderShareInputs(data);
+            $splitInfo.text(data.split_text || "").toggle(!!data.split_text);
             if (data.max_installments) {
               $installmentInfo.text((data.amount ? data.amount.text + " için " : "") + "en fazla "
-                + data.max_installments + " taksit yapılabilir."
-                + (data.installment_split ? " " + data.installment_split : ""));
+                + data.max_installments + " taksit yapılabilir.");
             }
           });
       }
