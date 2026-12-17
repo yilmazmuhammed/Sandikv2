@@ -9,7 +9,7 @@ from sandik.debt_request import db as dr_db, forms, utils
 from sandik.debt_request.exceptions import DebtRequestIsNotWaiting
 from sandik.transaction import utils as transaction_utils
 from sandik.utils import period as period_utils
-from sandik.utils.db_models import DebtRequest, SandikRule
+from sandik.utils.db_models import DebtRequest, MoneyTransaction, SandikRule
 
 from tests import factories
 
@@ -370,3 +370,83 @@ def test_this_months_payment_is_not_overdue():
     factories.make_money_transaction(member=member, amount=Decimal("100"), created_by=admin)
     flush()
     assert utils.overdue_amount(member) == Decimal("150")
+
+
+def add_member_with_two_shares(sandik, admin, paid_per_share):
+    member = factories.make_member(sandik=sandik, created_by=admin, date_of_membership=LONG_AGO)
+    for _ in range(2):
+        share = factories.make_share(member=member, created_by=admin, date_of_opening=LONG_AGO)
+        factories.pay_contribution_partially(share=share, term=period_utils.current_period(),
+                                             paid_amount=paid_per_share, created_by=admin,
+                                             contribution_amount=paid_per_share)
+    flush()
+    return member
+
+
+def setup_share_installment_rules():
+    """Taksit kuralı: 1.000'e kadar 3, 3.000'e kadar 5, üstü 10 taksit. Borç limiti hisse başına aidatın 3 katı."""
+    admin, sandik = setup_sandik()
+    for rule in list(sandik.sandik_rules_set.filter(lambda r: r.type == SandikRule.TYPE.MAX_NUMBER_OF_INSTALLMENT)):
+        rule.delete()
+    for order, (value, condition) in enumerate([("3", "{borc-miktari}<=1000"), ("5", "{borc-miktari}<=3000"),
+                                                ("10", "")], start=1):
+        factories.make_sandik_rule(sandik=sandik, created_by=admin, type=SandikRule.TYPE.MAX_NUMBER_OF_INSTALLMENT,
+                                   value_formula=value, condition_formula=condition, order=order)
+    flush()
+    return admin, sandik
+
+
+@db_session
+def test_installments_are_counted_per_share_not_on_the_total():
+    """Borç hisselere bölünür, her hissenin taksiti kendi payının kuralından gelir (kullanıcı fark etti, 2026-12):
+    2 hisseli üyenin 6.000'lik talebi 2 x 3.000'dir, 3.000'in kuralı 5 taksittir; toplamın kuralı (10) değil."""
+    admin, sandik = setup_share_installment_rules()
+    member = add_member_with_two_shares(sandik, admin, paid_per_share=Decimal("1000"))  # hisse başına limit 3.000
+
+    problems, info = utils.check_request(member, Decimal("6000"), SOON, 5)
+    assert problems == [] and info["max_installments"] == 5
+    assert "1. hisse 3.000 ₺: en fazla 5 taksit" in info["installment_split"]
+    problems, _ = utils.check_request(member, Decimal("6000"), SOON, 10)
+    assert any("en fazla 5 taksit" in p for p in problems)
+
+    # Tek hisseye sığan talep bölünmez, anlatım da yazılmaz
+    problems, info = utils.check_request(member, Decimal("2000"), SOON, 5)
+    assert problems == [] and info["max_installments"] == 5 and info["installment_split"] == ""
+
+
+@db_session
+def test_uneven_split_caps_each_share_by_its_own_rule_when_given():
+    admin, sandik = setup_share_installment_rules()
+    member = add_member_with_two_shares(sandik, admin, paid_per_share=Decimal("1000"))
+    add_member(sandik, admin, paid=Decimal("5000"))  # kasada para olsun
+
+    # 4.000 = 3.000 (en fazla 5) + 1.000 (en fazla 3); seçilebilecek en fazla sayı 5
+    problems, info = utils.check_request(member, Decimal("4000"), SOON, 5)
+    assert problems == [] and info["max_installments"] == 5
+    assert "kendi sınırıyla" in info["installment_split"]
+
+    request = utils.create_request(member, Decimal("4000"), SOON, 5, created_by=member.web_user_ref)
+    flush()
+    assert "1.000 ₺: 3 taksit" in utils.request_installment_split(request)
+    utils.approve_request(request, approved_by=admin)
+    flush()
+    debts = sorted(member.get_unpaid_debts(), key=lambda d: d.amount)
+    assert [(d.amount, d.number_of_installment) for d in debts] == [(Decimal("1000"), 3), (Decimal("3000"), 5)]
+
+
+@db_session
+def test_borrow_debt_split_is_unchanged():
+    """Bölme ortak fonksiyona taşındı; yöneticinin taksit vermeden girdiği borç eskisi gibi her hissede payının en
+    fazla taksitini alır."""
+    admin, sandik = setup_share_installment_rules()
+    member = add_member_with_two_shares(sandik, admin, paid_per_share=Decimal("1000"))
+    add_member(sandik, admin, paid=Decimal("5000"))
+    distribution = transaction_utils.get_debt_distribution(Decimal("4000"), member)
+    assert [(d["amount"], d["number_of_installment"]) for d in distribution] == \
+        [(Decimal("3000"), 5), (Decimal("1000"), 3)]
+    transaction_utils.add_money_transaction(
+        member=member, created_by=admin, use_untreated_amount=False, pay_future_payments=False,
+        creation_type=MoneyTransaction.CREATION_TYPE.BY_MANUEL, type=MoneyTransaction.TYPE.EXPENSE, amount=Decimal("4000"), date=TODAY)
+    flush()
+    debts = sorted(member.get_unpaid_debts(), key=lambda d: d.amount)
+    assert [(d.amount, d.number_of_installment) for d in debts] == [(Decimal("1000"), 3), (Decimal("3000"), 5)]

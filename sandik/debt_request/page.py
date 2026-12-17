@@ -89,6 +89,8 @@ def debt_requests_page(sandik_id):
     g.history = db.get_resolved_requests_of_sandik(g.sandik).order_by(lambda r: desc(r.resolved_time))[:30]
     g.can_write = current_user.has_permission(sandik=g.sandik, permission="write")
     g.ITEM_STATE = utils.ITEM_STATE
+    g.installment_splits = {item["request"].id: utils.request_installment_split(item["request"])
+                            for item in g.plan["items"] if item["state"] != utils.ITEM_STATE.OVER_LIMIT}
     g.reject_forms = {
         item["request"].id: forms.RejectDebtRequestForm(
             request_id=item["request"].id,

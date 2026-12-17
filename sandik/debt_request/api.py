@@ -56,11 +56,11 @@ def member_check_api(sandik_id):
     """Tutar kurallara uygun mu? Okunan tutar ("5.000 ₺") ve yapılabilecek en fazla taksit sayısı da döner."""
     form = _request_form()
     problems = form.validate_fields("amount")
-    info = {"max_installments": None}
+    info = {"max_installments": None, "installment_split": ""}
     if not problems:
         problems, info = utils.check_request(g.member, amount=form.amount.data)
     return jsonify(result=not problems, problems=problems, amount=_amount_json(g.sandik, form.amount.data),
-                   max_installments=info["max_installments"])
+                   max_installments=info["max_installments"], installment_split=info["installment_split"])
 
 
 @debt_request_api_bp.route('borc-talebi/tahmin', methods=["POST"])
@@ -70,13 +70,14 @@ def member_preview_api(sandik_id):
     """Göndermeden önce: talep edenler arasında kaçıncı olur, para istenen tarihte birikir mi?"""
     form = _request_form()
     problems = form.validate_fields("amount", "needed_date")
-    info = {"max_installments": None}
+    info = {"max_installments": None, "installment_split": ""}
     if not problems:
         problems, info = utils.check_request(g.member, amount=form.amount.data)
         date_problem = utils.check_needed_date(form.needed_date.data)
         if date_problem:
             problems.append(date_problem)
-    response = {"amount": _amount_json(g.sandik, form.amount.data), "max_installments": info["max_installments"]}
+    response = {"amount": _amount_json(g.sandik, form.amount.data), "max_installments": info["max_installments"],
+                "installment_split": info["installment_split"]}
     if problems:
         return jsonify(result=False, problems=problems, **response)
     return jsonify(result=True, needed_date=utils.date_text(form.needed_date.data), **response,
@@ -121,4 +122,5 @@ def manager_member_info_api(sandik_id):
     return jsonify(result=True, block_reason=info["block_reason"], waiting_count=info["waiting_count"],
                    max_amount=_amount_json(sandik, info["max_amount"]),
                    overdue_amount=_amount_json(sandik, info["overdue_amount"]) if info["overdue_amount"] else None,
-                   amount=_amount_json(sandik, amount), max_installments=info["max_installments"])
+                   amount=_amount_json(sandik, amount), max_installments=info["max_installments"],
+                   installment_split=info["installment_split"])

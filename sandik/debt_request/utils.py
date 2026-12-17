@@ -48,8 +48,58 @@ def member_limit(member):
     return member.max_amount_can_borrow(dont_care_sandik_status=True)
 
 
-def max_installments_for(sandik, amount):
-    return sandik_preferences.max_number_of_installment(sandik=sandik, amount=amount)
+def installment_plan(member, amount):
+    """Borç verilince hisselere nasıl bölünür ve her hissenin payı en fazla kaç taksit olabilir?
+
+    `[{"share_order", "amount", "max_installments"}, ...]`. Borç, yöneticinin elle verdiği borçta olduğu gibi
+    hisselere bölünür (`transaction_utils.split_debt_over_shares`) ve her hissenin taksiti **kendi payının**
+    tutarına göre kuraldan gelir; toplam tutara göre değil (kullanıcı fark etti, 2026-12: 2 hisseli üyenin
+    20.000'lik talebine 20.000'in taksit sayısı veriliyordu, oysa borç 2 x 10.000 olarak yazılır). Hisse limiti
+    kasadan bağımsızdır (talep kasa beklerken de gönderilir). Tutar üyenin limitini aşıyorsa `None`.
+    """
+    sandik = member.sandik_ref
+    shares = [(share, max(Decimal(0), sandik_preferences.remaining_debt_balance(sandik=sandik, whose=share)))
+              for share in member.get_active_shares()]
+    if amount > sum((limit for _, limit in shares), Decimal(0)):
+        return None
+    return [{"share_order": share.share_order_of_member, "amount": part_amount,
+             "max_installments": sandik_preferences.max_number_of_installment(sandik=sandik, amount=part_amount)}
+            for share, part_amount in transaction_utils.split_debt_over_shares(amount, shares)]
+
+
+def max_installments_of_plan(plan):
+    """Seçilebilecek en fazla taksit: hisselerin en yükseği. Seçilen sayı bir hissenin sınırını aşarsa o hisse kendi
+    sınırıyla taksitlendirilir (`approve_request` -> `limit_installments_to_rule`)."""
+    return max(part["max_installments"] for part in plan)
+
+
+def request_installment_split(request):
+    """Yönetici kartı için: bu talep bugün verilse hisselere nasıl bölünür, her hisse kaç taksit olur? Tek hisseyse ya
+    da hesaplanamıyorsa (limit aşıldı, kural yok) boş."""
+    try:
+        plan = installment_plan(request.member_ref, request.amount)
+    except NoValidRuleFound:
+        return ""
+    return installment_split_text(request.sandik_ref, plan, number_of_installment=request.number_of_installment,
+                                  by_manager=True)
+
+
+def installment_split_text(sandik, plan, number_of_installment=None, by_manager=False):
+    """Borç birden çok hisseye bölünüyorsa anlatımı; tek hisseyse boş. `number_of_installment` verilirse her hissenin
+    kaç taksit olacağı yazılır, verilmezse en fazla kaç taksit olabileceği."""
+    if not plan or len(plan) < 2:
+        return ""
+    if number_of_installment:
+        parts = [f"{p['share_order']}. hisse {sandik.amount_str(p['amount'])}: "
+                 f"{min(number_of_installment, p['max_installments'])} taksit" for p in plan]
+    else:
+        parts = [f"{p['share_order']}. hisse {sandik.amount_str(p['amount'])}: en fazla {p['max_installments']} taksit"
+                 for p in plan]
+    whose = "üyenin hisselerine" if by_manager else "hisselerinize"
+    text = f"Borç {whose} bölünür; her hissenin taksiti kendi payına göre belirlenir. " + ", ".join(parts) + "."
+    if not number_of_installment and len({p["max_installments"] for p in plan}) > 1:
+        text += " Seçilen sayı bir hissenin sınırını aşarsa o hisse kendi sınırıyla taksitlendirilir."
+    return text
 
 
 def date_text(value: date) -> str:
@@ -149,7 +199,7 @@ def check_request(member, amount: Decimal, needed_date: date = None, number_of_i
     """
     sandik = member.sandik_ref
     max_amount, block_reason = limit_state(member, by_manager=by_manager)
-    info = {"max_amount": max_amount, "max_installments": None}
+    info = {"max_amount": max_amount, "max_installments": None, "installment_split": ""}
 
     if not sandik.is_debt_request_enabled and not by_manager:
         return ["Bu sandıkta borç talebi özelliği açık değil."], info
@@ -170,12 +220,16 @@ def check_request(member, amount: Decimal, needed_date: date = None, number_of_i
         if date_problem:
             problems.append(date_problem)
 
+    if amount > max_amount:
+        return problems, info
     try:
-        info["max_installments"] = max_installments_for(sandik, amount)
+        plan = installment_plan(member, amount)
+        info["max_installments"] = max_installments_of_plan(plan)
     except NoValidRuleFound:
         problems.append("Bu tutar için taksit kuralı tanımlı değil." if by_manager
                         else "Bu tutar için taksit kuralı tanımlı değil; yöneticiye yazınız.")
     else:
+        info["installment_split"] = installment_split_text(sandik, plan, by_manager=by_manager)
         if number_of_installment is not None:
             if number_of_installment < 1:
                 problems.append("Taksit sayısı en az 1 olmalı.")
@@ -192,12 +246,15 @@ def member_info_for_manager(member, amount=None):
     max_amount, block_reason = limit_state(member, by_manager=True)
     info = {"max_amount": max_amount, "block_reason": block_reason,
             "waiting_count": db.get_waiting_requests_of_member(member).count(),
-            "overdue_amount": overdue_amount(member), "max_installments": None}
-    if amount is not None and amount > 0 and not block_reason:
+            "overdue_amount": overdue_amount(member), "max_installments": None, "installment_split": ""}
+    if amount is not None and amount > 0 and not block_reason and amount <= max_amount:
         try:
-            info["max_installments"] = max_installments_for(sandik, amount)
+            plan = installment_plan(member, amount)
         except NoValidRuleFound:
             pass
+        else:
+            info["max_installments"] = max_installments_of_plan(plan)
+            info["installment_split"] = installment_split_text(sandik, plan, by_manager=True)
     return info
 
 
@@ -511,18 +568,21 @@ def _ensure_waiting(request):
 def approve_request(request, approved_by, mt_date=None, notify=None):
     """Borcu verir: para çıkışını ve borç(lar)ı sandığa işler, talebi o işleme bağlar.
 
-    Doğrulama, yöneticinin elle para çıkışı girdiği sayfadakiyle aynıdır (limit + kasa + taksit kuralı).
+    Doğrulama, yöneticinin elle para çıkışı girdiği sayfadakiyle aynıdır (limit + kasa); taksit kuralı hisse hisse
+    uygulanır.
     """
     _ensure_waiting(request)
     member = request.member_ref
     mt_date = mt_date or date.today()
+    # Taksit sayısı toplam tutarın kuralıyla denetlenmez: borç hisselere bölünür ve her hissenin taksiti kendi payının
+    # kuralını aşmaz (`limit_installments_to_rule`; bkz. `installment_plan`).
     transaction_utils.validate_money_transaction_for_expense(
         mt_type=MoneyTransaction.TYPE.EXPENSE, use_untreated_amount=False, whose=member, amount=request.amount,
-        number_of_installment=request.number_of_installment,
     )
     money_transaction = transaction_utils.add_money_transaction(
         member=member, created_by=approved_by, use_untreated_amount=False, pay_future_payments=False,
         creation_type=MoneyTransaction.CREATION_TYPE.BY_MANUEL, number_of_installment=request.number_of_installment,
+        limit_installments_to_rule=True,
         type=MoneyTransaction.TYPE.EXPENSE, amount=request.amount, date=mt_date,
         detail=f"Borç talebi #{request.id}",
     )

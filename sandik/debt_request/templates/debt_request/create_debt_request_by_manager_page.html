@@ -58,7 +58,8 @@
             }
             if (data.max_installments) {
               $installmentInfo.text((data.amount ? data.amount.text + " için " : "") + "en fazla "
-                + data.max_installments + " taksit yapılabilir.");
+                + data.max_installments + " taksit yapılabilir."
+                + (data.installment_split ? " " + data.installment_split : ""));
             }
           });
       }

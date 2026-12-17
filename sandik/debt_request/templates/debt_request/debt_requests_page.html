@@ -52,6 +52,9 @@
       <div><span>Ne zamana lazım</span><b>{{ r.needed_date.strftime("%d.%m.%Y") }}</b></div>
       <div><span>Taksit</span><b>{{ r.number_of_installment }}</b></div>
     </div>
+    {% if g.installment_splits.get(r.id) %}
+      <div class="meta">{{ g.installment_splits[r.id] }}</div>
+    {% endif %}
     {% if item.estimate %}
       {% set e = item.estimate %}
       <div class="dr-estimate {{ 'ok' if e.on_time else 'late' }}">

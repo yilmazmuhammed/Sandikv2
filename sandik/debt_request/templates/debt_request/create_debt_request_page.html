@@ -372,6 +372,7 @@
       draft.amount = r.amount.value;
       draft.amountText = r.amount.text;
       draft.maxInstallments = r.max_installments;
+      draft.installmentSplit = r.installment_split || "";
       askDate();
     });
   }
@@ -440,7 +441,8 @@
   }
 
   function askInstallments(max) {
-    say(draft.amountText + " için 1 ile " + max + " arasında istediğiniz sayıda taksit seçebilirsiniz. Kaç taksit olsun?");
+    say((draft.installmentSplit ? draft.installmentSplit + "\n" : "") +
+        draft.amountText + " için 1 ile " + max + " arasında istediğiniz sayıda taksit seçebilirsiniz. Kaç taksit olsun?");
     const picks = Array.from(new Set([1, Math.round(max / 2), max])).filter(function (n) { return n >= 1; });
     const chips = picks.map(function (n) {
       return {label: n + " taksit", cls: n === max ? "btn-primary" : "btn-default",
@@ -465,7 +467,7 @@
   }
 
   function confirmSend() {
-    const card = [["Tutar", draft.amountText], ["Ne zamana", draft.neededText], ["Taksit", draft.noi + " ay"]];
+    const card = [["Tutar", draft.amountText], ["Ne zamana", draft.neededText], ["Taksit", draft.noi + " ay" + (draft.installmentSplit ? " (her hissede payının sınırını aşmadan)" : "")]];
     if (draft.note) card.push(["Not", draft.note]);
     say("Özetliyorum, göndereyim mi?", {card: card});
     offer([
@@ -533,7 +535,8 @@
       if (r.max_installments) { $noi.max = r.max_installments; $noi.placeholder = "1 - " + r.max_installments; }
       if (!r.result) { setPreview("err", (r.problems || [r.msg]).join("\n")); return; }
       let text = "Okunan tutar: " + r.amount.text + "\n" + previewText(r.preview, r.needed_date) +
-        "\nEn fazla " + r.max_installments + " taksit seçebilirsiniz.";
+        "\nEn fazla " + r.max_installments + " taksit seçebilirsiniz." +
+        (r.installment_split ? "\n" + r.installment_split : "");
       const n = parseInt($noi.value, 10);
       if ($noi.value && (isNaN(n) || n < 1 || n > r.max_installments)) {
         setPreview("err", "Taksit sayısı 1 ile " + r.max_installments + " arasında olmalı.\n" + text); return;
