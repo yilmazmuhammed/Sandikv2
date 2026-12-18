@@ -50,8 +50,11 @@
       <div><span>Borç alma sırası</span>
         <b>{% if item.priority_number %}{{ item.priority_number }} / {{ item.priority_total }}{% else %}—{% endif %}</b></div>
       <div><span>Ne zamana lazım</span><b>{{ r.needed_date.strftime("%d.%m.%Y") }}</b></div>
-      <div><span>Taksit</span><b>{{ r.number_of_installment }}</b></div>
+      <div><span>Taksit</span><b>{{ g.installments_short(r) }}</b></div>
     </div>
+    {% if not r.parts_set.is_empty() %}
+      <div class="meta">Hisselere bölünmüş talep: {{ g.installments_text(r) }}</div>
+    {% endif %}
     {% if item.estimate %}
       {% set e = item.estimate %}
       <div class="dr-estimate {{ 'ok' if e.on_time else 'late' }}">
@@ -82,7 +85,7 @@
       {% if show_actions %}
       <a href="{{ url_for('debt_request_page_bp.approve_page', sandik_id=g.sandik.id, request_id=r.id) }}"
          class="btn btn-success btn-sm dialog-confirm" data-method="post"
-         confirm-message="{{ wu.name_surname if wu else '' }} için {{ g.sandik.amount_str(r.amount) }} ({{ r.number_of_installment }} taksit) borç bugünün tarihiyle sandığa işlenecek. Parayı gönderdiniz mi?">
+         confirm-message="{{ wu.name_surname if wu else '' }} için {{ g.sandik.amount_str(r.amount) }} ({{ g.installments_text(r) }}) borç bugünün tarihiyle sandığa işlenecek. Parayı gönderdiniz mi?">
         <i class="fa-solid fa-check"></i> Parayı gönderdim, işle</a>
       {% endif %}
       <details class="dr-reject">

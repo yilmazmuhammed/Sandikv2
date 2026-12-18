@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 from pony.orm import desc, flush  # ponyorm order_by icin lambda string'inde 'desc' fonksiyonu kullaniliyor
 
@@ -41,90 +42,74 @@ def pay_installment(installment, amount, money_transaction, created_by):
                                  is_auto=True, created_by=created_by)
 
 
+def split_debt_over_shares(amount, shares_with_limits):
+    """Borcun hisselere nasıl bölüneceği: `[(hisse, tutar), ...]` (borçlar bu sırayla yazılır).
+
+    `shares_with_limits`: `[(hisse, o hissenin alabileceği en fazla borç), ...]`. Borç tek hisseye sığıyorsa sığan
+    hisselerin en az alabileneninden alınır; sığmıyorsa en çok alabilen hisseden başlanarak hisselere paylaştırılır.
+    Borç verilirken (`borrow_debt`), dağılım gösterilirken (`get_debt_distribution`) ve borç talebinde taksit sayısı
+    hesaplanırken (`debt_request/utils.py`) bu fonksiyon kullanılır; üçü aynı bölmeyi görür.
+    """
+    remaining_amount = amount
+    optimal_share = None
+    parts = []
+    for share, macb in sorted(shares_with_limits, key=lambda x: x[1], reverse=True):
+        if not optimal_share and remaining_amount > macb:
+            # Alınacak borcun bir hisseden alınması yetmiyorsa,
+            # bu miktar en çok borç alabilen hisseden başlanarak hisselere paylaştırılır.
+            parts.append((share, macb))
+            remaining_amount -= macb
+        elif macb >= remaining_amount:
+            # Hangi hisseden borç alınacağı belirlenirken,
+            # borç alabileceği miktar borç miktarından büyük ve en yakın olan hisse tercih edilir.
+            optimal_share = share
+        else:
+            break
+
+    if optimal_share:
+        parts.append((optimal_share, remaining_amount))
+        remaining_amount -= remaining_amount
+
+    if remaining_amount != 0:
+        raise Exception(f"ERRCODE: 0020, RA: {remaining_amount}, MSG: Beklenmedik bir hata ile karşılaşıldı. "
+                        f"Düzeltilmesi için lütfen site yöneticisi ile iletişime geçerek "
+                        f"ERRCODE'u ve RA'yı söyleyiniz.")
+    return parts
+
+
+def _debt_parts(amount, member, share=None):
+    if share:
+        return [(share, amount)]
+    return split_debt_over_shares(
+        amount, [(share, share.max_amount_can_borrow()) for share in member.get_active_shares()])
+
+
 def get_debt_distribution(amount, member, share=None):
-    optimal_share = share
-    remaining_amount = amount
-    debts = []
-    if not optimal_share:
-        shares_with_max_amount_can_borrow = [(share, share.max_amount_can_borrow()) for share in
-                                             member.get_active_shares()]
-        sorted_shares_by_max_amount_can_borrow = sorted(shares_with_max_amount_can_borrow, key=lambda x: x[1],
-                                                        reverse=True)
-
-        for _share, macb in sorted_shares_by_max_amount_can_borrow:
-            if not optimal_share and remaining_amount > macb:
-                # Alınacak borcun bir hisseden alınması yetmiyorsa,
-                # bu miktar en çok borç alabilen hisseden başlanarak hisselere paylaştırılır.
-                debts.append({
-                    "amount": macb,
-                    "share_id": _share.id,
-                    "share_order_of_member": _share.share_order_of_member,
-                    "number_of_installment": sandik_preferences.max_number_of_installment(
-                        sandik=member.sandik_ref, amount=macb
-                    ),
-                })
-                remaining_amount -= macb
-            elif macb >= remaining_amount:
-                # Hangi hisseden borç alınacağı belirlenirken,
-                # borç alabileceği miktar borç miktarından büyük ve en yakın olan hisse tercih edilir.
-                optimal_share = _share
-            else:
-                break
-
-    if optimal_share:
-        debts.append({
-            "amount": remaining_amount,
-            "share_id": optimal_share.id,
-            "share_order_of_member": optimal_share.share_order_of_member,
-            "number_of_installment": sandik_preferences.max_number_of_installment(
-                sandik=member.sandik_ref, amount=remaining_amount
-            ),
-        })
-        remaining_amount -= remaining_amount
-
-    if remaining_amount != 0:
-        raise Exception(f"ERRCODE: 0020, RA: {remaining_amount}, MSG: Beklenmedik bir hata ile karşılaşıldı. "
-                        f"Düzeltilmesi için lütfen site yöneticisi ile iletişime geçerek "
-                        f"ERRCODE'u ve RA'yı söyleyiniz.")
-
-    return debts
+    return [{
+        "amount": part_amount,
+        "share_id": part_share.id,
+        "share_order_of_member": part_share.share_order_of_member,
+        "number_of_installment": sandik_preferences.max_number_of_installment(
+            sandik=member.sandik_ref, amount=part_amount
+        ),
+    } for part_share, part_amount in _debt_parts(amount=amount, member=member, share=share)]
 
 
-def borrow_debt(amount, money_transaction, created_by, number_of_installment=None, share=None, start_period=None):
-    # TODO borç bilgilerini calculate_debts_details() fonksiyonundan al
+def borrow_debt(amount, money_transaction, created_by, number_of_installment=None, share=None, start_period=None,
+                debt_parts=None):
+    """Borcu hisselere bölüp yazar (`split_debt_over_shares`). `number_of_installment` verilmezse her hissenin borcu
+    kendi tutarının kuralındaki en fazla taksitle yazılır. `debt_parts`: bölme hazır verilir,
+    `[(hisse, tutar, taksit sayısı), ...]` (borç talebinde üye her hissenin taksitini kendisi seçer)."""
     member = money_transaction.member_ref
-
-    optimal_share = share
-    remaining_amount = amount
-
-    if not optimal_share:
-        shares_with_max_amount_can_borrow = [(share, share.max_amount_can_borrow()) for share in
-                                             member.get_active_shares()]
-        sorted_shares_by_max_amount_can_borrow = sorted(shares_with_max_amount_can_borrow, key=lambda x: x[1],
-                                                        reverse=True)
-        for share, macb in sorted_shares_by_max_amount_can_borrow:
-            if not optimal_share and remaining_amount > macb:
-                # Alınacak borcun bir hisseden alınması yetmiyorsa,
-                # bu miktar en çok borç alabilen hisseden başlanarak hisselere paylaştırılır.
-                db.create_debt(amount=macb, money_transaction=money_transaction, created_by=created_by, share=share,
-                               number_of_installment=number_of_installment, start_period=start_period)
-                remaining_amount -= macb
-            elif macb >= remaining_amount:
-                # Hangi hisseden borç alınacağı belirlenirken,
-                # borç alabileceği miktar borç miktarından büyük ve en yakın olan hisse tercih edilir.
-                optimal_share = share
-            else:
-                break
-
-    if optimal_share:
-        db.create_debt(amount=remaining_amount, money_transaction=money_transaction, share=optimal_share,
-                       created_by=created_by, number_of_installment=number_of_installment, start_period=start_period)
-        remaining_amount -= remaining_amount
-
-    if remaining_amount != 0:
-        raise Exception(f"ERRCODE: 0020, RA: {remaining_amount}, MSG: Beklenmedik bir hata ile karşılaşıldı. "
-                        f"Düzeltilmesi için lütfen site yöneticisi ile iletişime geçerek "
-                        f"ERRCODE'u ve RA'yı söyleyiniz.")
+    if debt_parts is None:
+        debt_parts = [(part_share, part_amount, number_of_installment)
+                      for part_share, part_amount in _debt_parts(amount=amount, member=member, share=share)]
+    if sum((part[1] for part in debt_parts), Decimal(0)) != amount:
+        raise Exception(f"ERRCODE: 0020, RA: {amount}, MSG: Borcun hisselere bölünmesinde beklenmedik bir hata ile "
+                        f"karşılaşıldı. Lütfen site yöneticisi ile iletişime geçiniz.")
+    for part_share, part_amount, part_installments in debt_parts:
+        db.create_debt(amount=part_amount, money_transaction=money_transaction, created_by=created_by,
+                       share=part_share, number_of_installment=part_installments, start_period=start_period)
 
 
 def borrow_from_untreated_amount(untreated_money_transaction, amount, money_transaction, created_by):
@@ -171,7 +156,8 @@ def add_revenue_transactions(money_transaction, pay_future_payments, created_by,
 
 
 def add_expense_transactions(money_transaction, use_untreated_amount, created_by,
-                             number_of_installment=None, share=None, start_period=None):
+                             number_of_installment=None, share=None, start_period=None,
+                             debt_parts=None):
     member = money_transaction.member_ref
     remaining_amount = money_transaction.amount
 
@@ -189,7 +175,8 @@ def add_expense_transactions(money_transaction, use_untreated_amount, created_by
 
     if remaining_amount > 0:
         borrow_debt(amount=remaining_amount, money_transaction=money_transaction, created_by=created_by,
-                    number_of_installment=number_of_installment, share=share, start_period=start_period)
+                    number_of_installment=number_of_installment, share=share, start_period=start_period,
+                    debt_parts=debt_parts)
 
     return True
 
@@ -211,7 +198,8 @@ def resolve_pay_future_payments(member: Member, answer):
 
 
 def add_money_transaction(member, created_by, use_untreated_amount, pay_future_payments, creation_type, payments=None,
-                          number_of_installment=None, share=None, dont_treate=False, start_period=None, **kwargs):
+                          number_of_installment=None, share=None, dont_treate=False, start_period=None,
+                          debt_parts=None, **kwargs):
     money_transaction = db.create_money_transaction(member_ref=member, is_fully_distributed=False,
                                                     creation_type=creation_type, created_by=created_by, **kwargs)
     if money_transaction.type == MoneyTransaction.TYPE.REVENUE and not dont_treate:
@@ -224,7 +212,7 @@ def add_money_transaction(member, created_by, use_untreated_amount, pay_future_p
         #  alınabiliyor mu diye kontrol et.
         add_expense_transactions(money_transaction=money_transaction, use_untreated_amount=use_untreated_amount,
                                  created_by=created_by, number_of_installment=number_of_installment, share=share,
-                                 start_period=start_period)
+                                 start_period=start_period, debt_parts=debt_parts)
     return money_transaction
 
 

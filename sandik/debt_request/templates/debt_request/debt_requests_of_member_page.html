@@ -72,7 +72,7 @@
           <div class="dr-req">
             <div class="dr-req-head">
               <b>{{ req.amount }}</b>
-              <span class="meta">{{ req.number_of_installment }} taksit · {{ req.needed_date }} tarihine</span>
+              <span class="meta">{{ req.installments_text }} · {{ req.needed_date }} tarihine</span>
             </div>
             <div class="meta">Gönderilme: {{ req.creation_time }}{% if req.entered_by %} · {{ req.entered_by }} adınıza girdi{% endif %}</div>
             {% if req.note %}<div class="note-line">{{ "Not" if req.entered_by else "Notunuz" }}: {{ req.note }}</div>{% endif %}
@@ -108,7 +108,7 @@
               <b>{{ req.amount }}</b>
               <span class="dr-badge {{ req.status_key }}">{{ req.status }}</span>
             </div>
-            <div class="meta">{{ req.number_of_installment }} taksit · {{ req.needed_date }} tarihine · Gönderilme: {{ req.creation_time }}{% if req.entered_by %} · {{ req.entered_by }} adınıza girdi{% endif %}</div>
+            <div class="meta">{{ req.installments_text }} · {{ req.needed_date }} tarihine · Gönderilme: {{ req.creation_time }}{% if req.entered_by %} · {{ req.entered_by }} adınıza girdi{% endif %}</div>
             {% if req.resolved_time %}<div class="meta">{{ req.status }}: {{ req.resolved_time }}</div>{% endif %}
             {% if req.note %}<div class="note-line">{{ "Not" if req.entered_by else "Notunuz" }}: {{ req.note }}</div>{% endif %}
             {% if req.resolution_note %}<div class="note-line">Yöneticinin notu: {{ req.resolution_note }}</div>{% endif %}

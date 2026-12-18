@@ -7,7 +7,7 @@ uygunluğu `utils.check_request`e sorar. Sohbet adım adım ilerlediği için u�
 """
 from decimal import Decimal, InvalidOperation
 
-from wtforms import DateField, IntegerField, SelectField, StringField, SubmitField
+from wtforms import DateField, HiddenField, IntegerField, SelectField, StringField, SubmitField
 from wtforms.validators import Length, NumberRange, Optional
 
 from sandik.sandik import db as sandik_db
@@ -87,12 +87,14 @@ class DebtRequestForm(CustomFlaskForm):
         label="Ne zamana lazım?",
         validators=[input_required_validator("Tarih")],
     )
+    # Borç hisselere bölünüp hisselerin taksit sınırı farklıysa bu alan yerine `share_installments` gönderilir
     number_of_installment = IntegerField(
         label="Kaç taksit?",
-        validators=[input_required_validator("Taksit sayısı"),
-                    NumberRange(min=1, message="Taksit sayısı en az 1 olmalı.")],
+        validators=[Optional(), NumberRange(min=1, message="Taksit sayısı en az 1 olmalı.")],
         render_kw={"min": 1, "inputmode": "numeric"},
     )
+    # Hisse hisse taksitler, borcun bölünüş sırasıyla virgülle: "15,5" (ekrandaki JS doldurur)
+    share_installments = HiddenField()
     note = StringField(
         label="Yöneticiye not",
         validators=[Optional(), Length(max=300, message="Not en fazla 300 karakter olabilir.")],
@@ -102,6 +104,18 @@ class DebtRequestForm(CustomFlaskForm):
 
     def __init__(self, form_title="Borç talebi", form_id="debt-request-form", *args, **kwargs):
         super().__init__(form_title=form_title, form_id=form_id, *args, **kwargs)
+
+    def share_installments_list(self):
+        """`share_installments` alanını sayı listesine çevirir; boşsa `None`. Okunamazsa `ValueError`."""
+        text = (self.share_installments.data or "").strip()
+        if not text:
+            return None
+        values = [v.strip() for v in text.split(",")]
+        if not all(values):
+            raise ValueError("Her hisse için taksit sayısını giriniz.")
+        if not all(v.isdigit() for v in values):
+            raise ValueError("Taksit sayıları tam sayı olmalı.")
+        return [int(v) for v in values]
 
     def validate_fields(self, *names):
         """Yalnızca verilen alanları doğrular; hata metinlerinin listesini döndürür (boşsa geçerli)."""

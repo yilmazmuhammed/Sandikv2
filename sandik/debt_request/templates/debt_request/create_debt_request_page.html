@@ -372,6 +372,10 @@
       draft.amount = r.amount.value;
       draft.amountText = r.amount.text;
       draft.maxInstallments = r.max_installments;
+      // Tutar tek hisseye sığmıyorsa borç hisselere bölünür; sınırlar aynıysa taksit bir kez, farklıysa hisse hisse sorulur
+      draft.parts = r.parts || [];
+      draft.uniform = r.uniform !== false;
+      draft.splitText = r.split_text || "";
       askDate();
     });
   }
@@ -410,7 +414,7 @@
       draft.neededText = r.needed_date;
       const p = r.preview;
       say(previewText(p, draft.neededText), {kind: p.estimate && !p.estimate.on_time ? "warn" : null});
-      askInstallments(draft.maxInstallments);
+      askInstallments();
     });
   }
 
@@ -439,12 +443,33 @@
     return text;
   }
 
-  function askInstallments(max) {
-    say(draft.amountText + " için 1 ile " + max + " arasında istediğiniz sayıda taksit seçebilirsiniz. Kaç taksit olsun?");
+  function askInstallments() {
+    if (draft.splitText) say(draft.splitText);
+    if (draft.uniform) {
+      const max = draft.parts.length ? draft.parts[0].max_installments : draft.maxInstallments;
+      const prompt = draft.parts.length > 1
+        ? "İki borç da aynı sayıda taksitle ödenir; 1 ile " + max + " arasında seçebilirsiniz. Kaç taksit olsun?"
+        : draft.amountText + " için 1 ile " + max + " arasında istediğiniz sayıda taksit seçebilirsiniz. Kaç taksit olsun?";
+      askCount(prompt, max, function (n) { draft.noi = n; draft.shareInst = null; askNote(); });
+      return;
+    }
+    draft.shareInst = [];
+    askPartInstallments(0);
+  }
+
+  function askPartInstallments(i) {
+    if (i >= draft.parts.length) { draft.noi = Math.max.apply(null, draft.shareInst); askNote(); return; }
+    const part = draft.parts[i];
+    askCount(part.share_order + ". hisseden " + part.amount.text + " için kaç taksit olsun? (1 ile " +
+             part.max_installments + " arası)", part.max_installments,
+             function (n) { draft.shareInst[i] = n; askPartInstallments(i + 1); });
+  }
+
+  function askCount(prompt, max, done) {
+    say(prompt);
     const picks = Array.from(new Set([1, Math.round(max / 2), max])).filter(function (n) { return n >= 1; });
     const chips = picks.map(function (n) {
-      return {label: n + " taksit", cls: n === max ? "btn-primary" : "btn-default",
-              onClick: function () { draft.noi = n; askNote(); }};
+      return {label: n + " taksit", cls: n === max ? "btn-primary" : "btn-default", onClick: function () { done(n); }};
     });
     ask({chips: chips, focus: false,
          input: {type: "number", inputMode: "numeric", min: 1, max: max, step: 1, placeholder: "1 - " + max},
@@ -454,7 +479,20 @@
            if (n < 1 || n > max) return "Taksit sayısı 1 ile " + max + " arasında olmalı.";
            return null;
          },
-         onSubmit: function (v) { me(v + " taksit"); draft.noi = parseInt(v, 10); askNote(); }});
+         onSubmit: function (v) { me(v + " taksit"); done(parseInt(v, 10)); }});
+  }
+
+  function installmentRows() {
+    if (draft.parts.length < 2) return [["Taksit", draft.noi + " ay"]];
+    return draft.parts.map(function (part, i) {
+      return [part.share_order + ". hisseden " + part.amount.text, (draft.shareInst ? draft.shareInst[i] : draft.noi) + " taksit"];
+    });
+  }
+
+  function installmentBody(body) {
+    if (draft.shareInst) body.share_installments = draft.shareInst.join(",");
+    else body.number_of_installment = draft.noi;
+    return body;
   }
 
   function askNote() {
@@ -465,7 +503,7 @@
   }
 
   function confirmSend() {
-    const card = [["Tutar", draft.amountText], ["Ne zamana", draft.neededText], ["Taksit", draft.noi + " ay"]];
+    const card = [["Tutar", draft.amountText], ["Ne zamana", draft.neededText]].concat(installmentRows());
     if (draft.note) card.push(["Not", draft.note]);
     say("Özetliyorum, göndereyim mi?", {card: card});
     offer([
@@ -475,7 +513,7 @@
   }
 
   function send() {
-    api("/gonder", {amount: draft.amount, needed_date: draft.neededDate, number_of_installment: draft.noi, note: draft.note},
+    api("/gonder", installmentBody({amount: draft.amount, needed_date: draft.neededDate, note: draft.note}),
         chatFail(send))
       .then(function (r) {
         if (!r.result) {
@@ -497,6 +535,60 @@
   const $noi = document.getElementById("number_of_installment");
   let previewTimer = null;
   let previewSeq = 0;
+
+  // Borç hisselere bölünüp sınırlar farklıysa tek taksit alanı gizlenir, her hisse için ayrı alan çıkar
+  const $noiGroup = $noi ? $noi.closest(".form-group") : null;
+  const $shareInst = el("div", "dr-share-inst");
+  if ($noiGroup) $noiGroup.parentNode.insertBefore($shareInst, $noiGroup.nextSibling);
+  let formParts = [];
+  let formPerShare = false;
+  let shareInstKey = "";
+
+  function renderShareInputs(r) {
+    formParts = r.parts || [];
+    formPerShare = formParts.length > 1 && r.uniform === false;
+    $noiGroup.style.display = formPerShare ? "none" : "";
+    const key = formPerShare ? JSON.stringify(formParts) : "";
+    if (key === shareInstKey) return;
+    shareInstKey = key;
+    $shareInst.innerHTML = "";
+    formParts.forEach(function (part) {
+      if (!formPerShare) return;
+      const group = el("div", "form-group");
+      group.appendChild(el("div", "col-lg-3 control-label",
+                           part.share_order + ". hisseden " + part.amount.text + " · kaç taksit?*"));
+      const col = el("div", "col-lg-9");
+      const input = el("input", "form-control");
+      input.type = "number"; input.min = 1; input.max = part.max_installments; input.inputMode = "numeric";
+      input.placeholder = "1 - " + part.max_installments;
+      input.addEventListener("input", schedulePreview);
+      col.appendChild(input);
+      group.appendChild(col);
+      $shareInst.appendChild(group);
+    });
+  }
+
+  function shareInstValues() {
+    return Array.prototype.map.call($shareInst.querySelectorAll("input"), function (i) { return i.value.trim(); });
+  }
+
+  function formInstallmentProblem() {
+    if (formPerShare) {
+      const values = shareInstValues();
+      for (let i = 0; i < formParts.length; i++) {
+        const n = parseInt(values[i], 10), max = formParts[i].max_installments;
+        if (values[i] && (isNaN(n) || n < 1 || n > max)) {
+          return formParts[i].share_order + ". hisseden " + formParts[i].amount.text + " için taksit sayısı 1 ile " +
+            max + " arasında olmalı.";
+        }
+      }
+      return null;
+    }
+    const max = parseInt($noi.max, 10);
+    const n = parseInt($noi.value, 10);
+    if ($noi.value && max && (isNaN(n) || n < 1 || n > max)) return "Taksit sayısı 1 ile " + max + " arasında olmalı.";
+    return null;
+  }
 
   function renderFormLimits() {
     const p = document.getElementById("dr-form-limits");
@@ -531,13 +623,13 @@
     }).then(function (r) {
       if (seq !== previewSeq) return;  // daha yeni bir istek var
       if (r.max_installments) { $noi.max = r.max_installments; $noi.placeholder = "1 - " + r.max_installments; }
+      renderShareInputs(r);
       if (!r.result) { setPreview("err", (r.problems || [r.msg]).join("\n")); return; }
       let text = "Okunan tutar: " + r.amount.text + "\n" + previewText(r.preview, r.needed_date) +
-        "\nEn fazla " + r.max_installments + " taksit seçebilirsiniz.";
-      const n = parseInt($noi.value, 10);
-      if ($noi.value && (isNaN(n) || n < 1 || n > r.max_installments)) {
-        setPreview("err", "Taksit sayısı 1 ile " + r.max_installments + " arasında olmalı.\n" + text); return;
-      }
+        (r.split_text ? "\n" + r.split_text : "") +
+        (r.max_installments ? "\nEn fazla " + r.max_installments + " taksit seçebilirsiniz." : "");
+      const installmentProblem = formInstallmentProblem();
+      if (installmentProblem) { setPreview("err", installmentProblem + "\n" + text); return; }
       const est = r.preview.estimate;
       setPreview(r.preview.state === "ready" || (est && est.on_time) ? "ok" : "late", text);
     });
@@ -558,8 +650,10 @@
       const submit = $form.querySelector("[type=submit]");
       submit.disabled = true;
       const $note = document.getElementById("note");
-      api("/gonder", {amount: $amount.value, needed_date: $date.value, number_of_installment: $noi.value,
-                      note: $note ? $note.value : ""}, function (message) {
+      const body = {amount: $amount.value, needed_date: $date.value, note: $note ? $note.value : ""};
+      if (formPerShare) body.share_installments = shareInstValues().join(",");
+      else body.number_of_installment = $noi.value;
+      api("/gonder", body, function (message) {
         submit.disabled = false;
         setPreview("err", message);
       }).then(function (r) {
