@@ -126,21 +126,23 @@ def split_text(sandik, plan, by_manager=False):
 
 
 def installments_text(request):
-    """Talebin taksitleri: "5 taksit" ya da hisselere bölündüyse "1. hisseden 3.000 ₺ 5 taksit + 2. hisseden ..."."""
+    """Talebin taksitleri: "5 taksit" ya da hisselere bölündüyse "1. hisseden 3.000 ₺ 5 taksit, 2. hisseden ...".
+
+    Hisseler "+" ile birleştirilmez: "5 + 2" toplam 7 taksit sanılabiliyordu (kullanıcı uyardı)."""
     parts = list(request.parts_set.order_by(lambda p: p.id))
     if not parts:
         return f"{request.number_of_installment} taksit"
     sandik = request.sandik_ref
-    return " + ".join(f"{p.share_ref.share_order_of_member}. hisseden {sandik.amount_str(p.amount)} "
+    return ", ".join(f"{p.share_ref.share_order_of_member}. hisseden {sandik.amount_str(p.amount)} "
                       f"{p.number_of_installment} taksit" for p in parts)
 
 
 def installments_short(request):
-    """Kısa hâli ("5" ya da "5 + 3"), yönetici kartındaki kutu için."""
+    """Kısa hâli ("5" ya da "1. hisse 5, 2. hisse 3"), yönetici kartındaki kutu için."""
     parts = list(request.parts_set.order_by(lambda p: p.id))
     if not parts:
         return str(request.number_of_installment)
-    return " + ".join(str(p.number_of_installment) for p in parts)
+    return ", ".join(f"{p.share_ref.share_order_of_member}. hisse {p.number_of_installment}" for p in parts)
 
 
 def date_text(value: date) -> str:

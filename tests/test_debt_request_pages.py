@@ -480,11 +480,11 @@ def test_split_request_asks_installments_share_by_share(app, world):
     assert empty.status_code == 400 and "Her hisse için" in empty.get_json()["msg"]
     sent = _json(client, _api(sid, "gonder"), {"amount": "3.500", "needed_date": SOON, "share_installments": "8,3"},
                  token).get_json()
-    assert sent["result"] and "3.000 ₺ 8 taksit + 2. hisseden 500 ₺ 3 taksit" in sent["request"]["installments_text"]
+    assert sent["result"] and "3.000 ₺ 8 taksit, 2. hisseden 500 ₺ 3 taksit" in sent["request"]["installments_text"]
 
     manager_client = _client(app, world["manager"])
     page = manager_client.get(f"/sandik/{sid}/borc-talepleri", base_url=BASE_URL).get_data(as_text=True)
-    assert "8 + 3" in page and "Hisselere bölünmüş talep" in page
+    assert "1. hisse 8, 2. hisse 3" in page and "8 + 3" not in page and "Hisselere bölünmüş talep" in page
 
     info = manager_client.get(_api(sid, f"yonetici/uye-durumu?uye={member_id(world)}&tutar=3.500"),
                               base_url=BASE_URL).get_json()

@@ -447,7 +447,8 @@ def test_different_share_limits_are_chosen_one_by_one():
                                    share_installments=[5, 2])
     flush()
     assert request.number_of_installment == 5
-    assert utils.installments_text(request) == "1. hisseden 3.000 ₺ 5 taksit + 2. hisseden 1.000 ₺ 2 taksit"
+    assert utils.installments_text(request) == "1. hisseden 3.000 ₺ 5 taksit, 2. hisseden 1.000 ₺ 2 taksit"
+    assert utils.installments_short(request) == "1. hisse 5, 2. hisse 2"
     utils.approve_request(request, approved_by=admin)
     flush()
     assert sorted((d.amount, d.number_of_installment) for d in member.get_unpaid_debts()) == \

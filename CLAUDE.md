@@ -1490,7 +1490,7 @@ Claude yaptı.
   `DebtRequest.number_of_installment` parçaların en büyüğüdür. Onayda borçlar aynen yazılır
   (`debt_parts_for_approval` → `add_money_transaction(..., debt_parts=[(hisse, tutar, taksit)])`); arada hisse limiti ya
   da taksit kuralı değiştiyse onay hata verir, yönetici talebi reddedip yenisini ister. Bölünmemiş talep onayda da tek
-  hisseye sığmalıdır. Taksitler her yerde `installments_text` / `installments_short` ile yazılır ("5 + 2").
+  hisseye sığmalıdır. Taksitler her yerde `installments_text` / `installments_short` ile yazılır ("1. hisse 5, 2. hisse 2"); "5 + 2" yazılmaz, toplam 7 taksit sanılıyordu (kullanıcı uyardı).
 - **Durumlar yalnızca bekliyor / reddedildi / iptal edildi**dir; "verildi"yi `money_transaction_ref` gösterir
   (`DebtRequest.is_given()`, `is_waiting()`, `status_str()`). **"Bekliyor" koşulu sorgularda elle yazılmaz**,
   `r.is_waiting()` kullanılır (`db.py`, `Sandik.waiting_debt_requests_count`); bu yüzden gövdesi tek ifadedir ve sabiti
