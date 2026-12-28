@@ -6,6 +6,7 @@ sürüm yöneticiye ayrıca kendi e-postasını gönderiyordu; Muhammed istedi (
 """
 from flask import url_for
 
+from sandik.debt_request.utils import installments_text
 from sandik.general import db as general_db
 from sandik.utils.db_models import DebtRequest
 
@@ -31,7 +32,7 @@ def new_request(request: DebtRequest):
     member_name = member_web_user.name_surname
     creator = request.created_by_ref
     by_manager = creator != member_web_user
-    details = (f"{sandik.amount_str(request.amount)} ({request.number_of_installment} taksit, "
+    details = (f"{sandik.amount_str(request.amount)} ({installments_text(request)}, "
                f"{request.needed_date:%d.%m.%Y} tarihine)")
     title = f"Yeni borç talebi: {member_name}"
     if by_manager:
@@ -58,7 +59,7 @@ def resolved(request: DebtRequest):
     if request.is_given():
         title = "Borç talebiniz karşılandı"
         text = (f"{sandik.name}: {sandik.amount_str(request.amount)} borç hesabınıza gönderildi ve sandığa "
-                f"{request.number_of_installment} taksit olarak işlendi.")
+                f"{installments_text(request)} olarak işlendi.")
     else:
         title = "Borç talebiniz reddedildi"
         text = f"{sandik.name}: {sandik.amount_str(request.amount)} borç talebiniz reddedildi."

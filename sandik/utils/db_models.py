@@ -106,6 +106,7 @@ class Share(db.Entity):
     sub_receipts_set = Set('SubReceipt')
     contributions_set = Set('Contribution')
     debts_set = Set('Debt')
+    debt_request_parts_set = Set('DebtRequestPart')
 
     @property
     def web_user_ref(self):
@@ -1571,6 +1572,9 @@ class DebtRequest(db.Entity):
     # İlişki birebirdir: bir para işlemi yalnızca bir talebi karşılar. `unique=True` sütunu veritabanında UNIQUE yapar;
     # olmasa Pony aynı işlemi ikinci talebe bağlarken birincinin bağını sessizce boşaltırdı.
     money_transaction_ref = Optional(MoneyTransaction, unique=True)
+    # Tutar tek hisseye sığmıyorsa borç hisselere bölünür ve üye her hissenin taksitini seçer (kullanıcı istedi,
+    # 2026-12); bölme ve seçimler burada durur, onayda borçlar aynen yazılır. Tek hisseye sığan talepte boştur.
+    parts_set = Set('DebtRequestPart')
 
     class STATUS:
         WAITING = 1  # bekliyor; `money_transaction_ref` doluysa verildi
@@ -1595,6 +1599,18 @@ class DebtRequest(db.Entity):
 
     def status_str(self):
         return self.GIVEN_STR if self.is_given() else self.STATUS.strings.get(self.status, "?")
+
+
+class DebtRequestPart(db.Entity):
+    """Hisselere bölünen borç talebinin bir hisseye düşen parçası: onaylanınca bu hissenin borcu olur.
+
+    Ayrı tablodur (talep tablosuna sütun eklenmedi): Pony yeni tabloyu kendisi kurar, şema taşıması gerekmez.
+    """
+    id = PrimaryKey(int, auto=True)
+    debt_request_ref = Required(DebtRequest)
+    share_ref = Required(Share)
+    amount = Required(Decimal)
+    number_of_installment = Required(int)
 
 
 # Bağlantı hedefi tek yerden üretilir: `db.bind()` ile taşımaların farklı veritabanına bakması,

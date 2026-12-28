@@ -8,7 +8,7 @@ from datetime import datetime
 
 from pony.orm import desc, flush, select
 
-from sandik.utils.db_models import DebtRequest, Log
+from sandik.utils.db_models import DebtRequest, DebtRequestPart, Log
 
 
 def _log(web_user, type, request=None, sandik=None, detail=""):
@@ -52,6 +52,16 @@ def create_debt_request(member, amount, number_of_installment, needed_date, crea
          detail=f"Borç talebi #{request.id}: {amount}, {number_of_installment} taksit, "
                 f"{needed_date:%d.%m.%Y} tarihine")
     return request
+
+
+def create_debt_request_parts(request, parts):
+    """Hisselere bölünen talebin parçaları: `[(hisse, tutar, taksit), ...]` (log talebin kendi satırına eklenir)."""
+    created = [DebtRequestPart(debt_request_ref=request, share_ref=share, amount=amount, number_of_installment=n)
+               for share, amount, n in parts]
+    _log(request.created_by_ref, Log.TYPE.DEBT_REQUEST.CREATE, request=request,
+         detail=f"Borç talebi #{request.id} hisselere bölündü: " +
+                ", ".join(f"{share.share_order_of_member}. hisse {amount} ({n} taksit)" for share, amount, n in parts))
+    return created
 
 
 def _resolve(request, resolved_by, log_type, detail, status=None, resolution_note="", money_transaction=None):

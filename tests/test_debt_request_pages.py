@@ -446,3 +446,78 @@ def test_intro_page_is_public(app):
     page = app.test_client().get("/borc-talebi-nasil-isler", base_url=BASE_URL)
     assert page.status_code == 200 and "Borç talebi nasıl işler?" in page.get_data(as_text=True)
     assert "tahmindir" in page.get_data(as_text=True)
+
+
+def test_split_request_asks_installments_share_by_share(app, world):
+    """Tutar tek hisseye sığmıyorsa uçlar bölünüşü söyler; sınırlar farklıysa taksitler `share_installments` ile hisse
+    hisse gönderilir (kullanıcı istedi, 2026-12). Yöneticinin üye adına talep sayfası da aynı alanı kullanır."""
+    sid = world["sandik"]
+    with db_session:
+        sandik = factories.Sandik[sid]
+        manager = factories.WebUser[world["manager"]]
+        member = factories.WebUser[world["a"]].members_set.select().first()
+        share = factories.make_share(member=member, created_by=manager, date_of_opening=LONG_AGO)
+        factories.pay_contribution_partially(share=share, term=period_utils.current_period(),
+                                             paid_amount=Decimal("500"), created_by=manager,
+                                             contribution_amount=Decimal("500"))  # 2. hisse limiti 1.500
+        factories.make_sandik_rule(sandik=sandik, created_by=manager, type=SandikRule.TYPE.MAX_NUMBER_OF_INSTALLMENT,
+                                   value_formula="4", condition_formula="{borc-miktari}<=1000", order=0)
+    client = _client(app, world["a"])
+    token = _token(client, sid)
+
+    # 3.500 = 1. hisseden 3.000 (10 taksit) + 2. hisseden 500 (4 taksit)
+    check = _json(client, _api(sid, "kontrol"), {"amount": "3.500"}, token).get_json()
+    assert check["result"] and check["uniform"] is False and check["max_installments"] is None
+    assert [(p["share_order"], Decimal(p["amount"]["value"]), p["max_installments"]) for p in check["parts"]] == \
+        [(1, Decimal("3000"), 10), (2, Decimal("500"), 4)]
+    assert "2 ayrı borç" in check["split_text"]
+
+    single = _json(client, _api(sid, "gonder"),
+                   {"amount": "3.500", "needed_date": SOON, "number_of_installment": 4}, token)
+    assert single.status_code == 400 and "ayrı seçiniz" in single.get_json()["msg"]
+    empty = _json(client, _api(sid, "gonder"), {"amount": "3.500", "needed_date": SOON, "share_installments": "8,"},
+                  token)
+    assert empty.status_code == 400 and "Her hisse için" in empty.get_json()["msg"]
+    sent = _json(client, _api(sid, "gonder"), {"amount": "3.500", "needed_date": SOON, "share_installments": "8,3"},
+                 token).get_json()
+    assert sent["result"] and "3.000 ₺ 8 taksit, 2. hisseden 500 ₺ 3 taksit" in sent["request"]["installments_text"]
+
+    manager_client = _client(app, world["manager"])
+    page = manager_client.get(f"/sandik/{sid}/borc-talepleri", base_url=BASE_URL).get_data(as_text=True)
+    assert "1. hisse 8, 2. hisse 3" in page and "8 + 3" not in page and "Hisselere bölünmüş talep" in page
+
+    info = manager_client.get(_api(sid, f"yonetici/uye-durumu?uye={member_id(world)}&tutar=3.500"),
+                              base_url=BASE_URL).get_json()
+    assert info["uniform"] is False and len(info["parts"]) == 2
+
+
+def member_id(world):
+    with db_session:
+        return factories.WebUser[world["a"]].members_set.select().first().id
+
+
+def test_installment_field_looks_required(app, world):
+    """Alan sunucuda isteğe bağlıdır (hisse hisse taksit gelebilir) ama iki ekranda da zorunlu görünür."""
+    sid = world["sandik"]
+    for user, url in ((world["a"], f"/sandik/{sid}/borc-iste"),
+                      (world["manager"], f"/sandik/{sid}/borc-talepleri/ekle")):
+        page = _client(app, user).get(url, base_url=BASE_URL).get_data(as_text=True)
+        field = re.search(r'<input[^>]*id="number_of_installment"[^>]*>', page).group(0)
+        assert " required" in field
+        assert re.search(r'<label for="number_of_installment">[^<]+</label>\*', page)
+
+
+def test_request_that_cannot_be_approved_has_no_approve_button(app, world):
+    """Onayın reddedeceği talepte yönetici parayı göndermeden uyarılır; "işle" düğmesi yoktur, "Reddet" vardır."""
+    sid = world["sandik"]
+    with db_session:
+        manager = factories.WebUser[world["manager"]]
+        member = factories.WebUser[world["a"]].members_set.select().first()
+        # Taksit sınırı 10; talep 12 taksitle kalmış (kural sonradan düşmüş gibi)
+        DebtRequest(member_ref=member, amount=Decimal("1000"), number_of_installment=12,
+                    needed_date=date.today(), created_by_ref=manager, status=DebtRequest.STATUS.WAITING)
+        flush()
+    page = _client(app, world["manager"]).get(f"/sandik/{sid}/borc-talepleri", base_url=BASE_URL)
+    text = page.get_data(as_text=True)
+    assert page.status_code == 200 and "Onaylanamaz" in text and "Parayı göndermeyiniz" in text
+    assert "Parayı gönderdim, işle" not in text and "Reddet" in text

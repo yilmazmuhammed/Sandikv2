@@ -89,6 +89,8 @@ def debt_requests_page(sandik_id):
     g.history = db.get_resolved_requests_of_sandik(g.sandik).order_by(lambda r: desc(r.resolved_time))[:30]
     g.can_write = current_user.has_permission(sandik=g.sandik, permission="write")
     g.ITEM_STATE = utils.ITEM_STATE
+    g.installments_text = utils.installments_text
+    g.installments_short = utils.installments_short
     g.reject_forms = {
         item["request"].id: forms.RejectDebtRequestForm(
             request_id=item["request"].id,
@@ -125,11 +127,14 @@ def create_debt_request_by_manager_page(sandik_id):
                     member=member, amount=form.amount.data, needed_date=form.needed_date.data,
                     number_of_installment=form.number_of_installment.data, note=(form.note.data or "").strip(),
                     created_by=current_user, notify=notify.new_request, by_manager=True,
+                    share_installments=form.share_installments_list(),
                 )
                 flash(f"{member.web_user_ref.name_surname} adına {g.sandik.amount_str(form.amount.data)} borç talebi "
                       f"eklendi" + ("; üyeye bildirim gönderildi." if g.sandik.is_debt_request_enabled else "."),
                       "success")
                 return _back_to_list(sandik_id)
+            except ValueError as e:
+                form.number_of_installment.errors.append(str(e))
             except DebtRequestException as e:
                 rollback_and_reload()
                 # Bildirim (flash) değil form hatası: ortak kabukta bildirimler hem üstte hem formda iki kez çıkıyor
