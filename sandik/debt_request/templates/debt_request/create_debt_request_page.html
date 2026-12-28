@@ -448,7 +448,7 @@
     if (draft.uniform) {
       const max = draft.parts.length ? draft.parts[0].max_installments : draft.maxInstallments;
       const prompt = draft.parts.length > 1
-        ? "İki borç da aynı sayıda taksitle ödenir; 1 ile " + max + " arasında seçebilirsiniz. Kaç taksit olsun?"
+        ? "Borçların hepsi aynı sayıda taksitle ödenir; 1 ile " + max + " arasında seçebilirsiniz. Kaç taksit olsun?"
         : draft.amountText + " için 1 ile " + max + " arasında istediğiniz sayıda taksit seçebilirsiniz. Kaç taksit olsun?";
       askCount(prompt, max, function (n) { draft.noi = n; draft.shareInst = null; askNote(); });
       return;

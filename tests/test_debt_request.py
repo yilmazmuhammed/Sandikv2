@@ -486,3 +486,18 @@ def test_borrow_debt_split_is_unchanged():
     flush()
     debts = sorted(member.get_unpaid_debts(), key=lambda d: d.amount)
     assert [(d.amount, d.number_of_installment) for d in debts] == [(Decimal("1000"), 3), (Decimal("3000"), 5)]
+
+
+@db_session
+def test_old_request_without_saved_parts_says_why_it_is_refused():
+    """Bölünüş saklanmaya başlamadan önce gönderilmiş, tek hisseye sığmayan talep: "kural değişti" denmez."""
+    admin, sandik = setup_share_installment_rules()
+    add_member(sandik, admin, paid=Decimal("20000"))
+    member = add_member_with_two_shares(sandik, admin, paid_per_share=Decimal("1000"))
+    request = dr_db.create_debt_request(member=member, amount=Decimal("4000"), number_of_installment=5,
+                                        needed_date=SOON, created_by=admin, note="")
+    flush()
+    with pytest.raises(InvalidDebtRequest) as e:
+        utils.approve_request(request, approved_by=admin)
+    assert "tek hissesine sığmıyor" in str(e.value) and "değişti" not in str(e.value)
+    assert request.is_waiting()

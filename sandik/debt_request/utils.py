@@ -634,8 +634,13 @@ def debt_parts_for_approval(request):
                "üyeden yeni talep isteyiniz.")
     if not parts:
         plan = installment_plan(request.member_ref, request.amount)
-        if plan is None or len(plan) > 1:
-            raise InvalidDebtRequest(changed + " (Borç artık tek hisseye sığmıyor.)")
+        if plan is None:
+            raise InvalidDebtRequest(changed)
+        if len(plan) > 1:
+            # Limit sonradan düşmüş olabilir ya da talep, bölünüş saklanmaya başlamadan önce gönderilmiştir
+            raise InvalidDebtRequest(f"{sandik.amount_str(request.amount)} üyenin tek hissesine sığmıyor ve talepte "
+                                     f"hisselere nasıl bölüneceği kayıtlı değil; talebi reddedip üyeden yeni talep "
+                                     f"isteyiniz.")
         if request.number_of_installment > plan[0]["max_installments"]:
             raise InvalidDebtRequest(f"{sandik.amount_str(request.amount)} için en fazla "
                                      f"{plan[0]['max_installments']} taksit yapılabilir. {changed}")
