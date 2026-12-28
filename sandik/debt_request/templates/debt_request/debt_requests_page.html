@@ -10,7 +10,7 @@
   .dr-req { border: 1px solid #e1e4e8; border-radius: 6px; padding: 10px 12px; margin-bottom: 10px; background: #fff; }
   .dr-req.ready { border-left: 4px solid #27c24c; }
   .dr-req.waiting_cash { border-left: 4px solid #c9d1d9; }
-  .dr-req.over_limit { border-left: 4px solid #f05050; }
+  .dr-req.over_limit, .dr-req.not_approvable { border-left: 4px solid #f05050; }
   .dr-req-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
   .dr-req-head .amount { font-size: 17px; font-weight: 600; white-space: nowrap; }
   .dr-req .meta { color: #7b8794; font-size: 12px; margin-top: 4px; }
@@ -41,7 +41,7 @@
     <div class="dr-req-head">
       <div>
         <b>{{ item.queue_number }}. {{ wu.name_surname if wu else "?" }}</b>
-        <span class="label {{ 'bg-success' if item.state == g.ITEM_STATE.READY else ('bg-danger' if item.state == g.ITEM_STATE.OVER_LIMIT else 'bg-light') }}">
+        <span class="label {{ 'bg-success' if item.state == g.ITEM_STATE.READY else ('bg-danger' if item.state in [g.ITEM_STATE.OVER_LIMIT, g.ITEM_STATE.NOT_APPROVABLE] else 'bg-light') }}">
           {{ g.ITEM_STATE.strings[item.state] }}</span>
       </div>
       <div class="amount">{{ g.sandik.amount_str(r.amount) }}</div>
@@ -67,6 +67,8 @@
     {% endif %}
     {% if item.state == g.ITEM_STATE.OVER_LIMIT %}
       <div class="dr-estimate late">Üyenin şu anki limiti {{ g.sandik.amount_str(item.limit) }}; talep limitin üstünde.</div>
+    {% elif item.state == g.ITEM_STATE.NOT_APPROVABLE %}
+      <div class="dr-estimate late">⚠️ Parayı göndermeyiniz, bu talep sandığa işlenemez. {{ item.problem }}</div>
     {% endif %}
     <div class="meta">Gönderilme: {{ r.creation_time.strftime("%d.%m.%Y %H:%M") }}{% if r.created_by_ref != wu %} · {{ r.created_by_ref.name_surname }} üye adına girdi{% endif %}</div>
     {% if r.note %}<div style="margin-top:4px;">“{{ r.note }}”</div>{% endif %}
@@ -130,7 +132,7 @@
         “işle”ye basın: para çıkışı ve taksitler sandığa yazılır{% if g.sandik.is_debt_request_enabled %}, üyeye bildirim gider{% endif %}.</p>
       {% for item in g.plan.ready %}{{ request_card(item, True) }}{% endfor %}
     {% else %}
-      <p class="text-muted">Şu an kasanın karşılayabildiği bekleyen talep yok.</p>
+      <p class="text-muted">Şu an verilebilecek bekleyen talep yok.</p>
     {% endif %}
 
     {% set waiting = g.plan.waiting %}

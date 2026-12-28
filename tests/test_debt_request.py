@@ -466,6 +466,8 @@ def test_split_request_is_refused_if_share_limits_changed():
     for rule in sandik.sandik_rules_set.filter(lambda r: r.type == SandikRule.TYPE.MAX_AMOUNT_OF_DEBT):
         rule.value_formula = "{hisse_toplam_aidat}*2"
     flush()
+    item = utils.build_plan(sandik)["items"][0]
+    assert item["state"] == utils.ITEM_STATE.NOT_APPROVABLE and "en fazla 2.000 ₺" in item["problem"]
     with pytest.raises(InvalidDebtRequest):
         utils.approve_request(request, approved_by=admin)
 
@@ -497,6 +499,15 @@ def test_old_request_without_saved_parts_says_why_it_is_refused():
     request = dr_db.create_debt_request(member=member, amount=Decimal("4000"), number_of_installment=5,
                                         needed_date=SOON, created_by=admin, note="")
     flush()
+    later = utils.create_request(member, Decimal("1000"), SOON, 3, created_by=admin, by_manager=True)
+    flush()
+    plan = utils.build_plan(sandik)
+    items = {i["request"]: i for i in plan["items"]}
+    assert items[request]["state"] == utils.ITEM_STATE.NOT_APPROVABLE
+    assert "tek hissesine sığmıyor" in items[request]["problem"]
+    assert [i["request"] for i in plan["ready"]] == [later]  # onaylanamayan talep sırayı tutmaz
+    assert "karşılanamıyor" in utils.get_member_requests(member)["waiting"][
+        [r["id"] for r in utils.get_member_requests(member)["waiting"]].index(request.id)]["state_text"]
     with pytest.raises(InvalidDebtRequest) as e:
         utils.approve_request(request, approved_by=admin)
     assert "tek hissesine sığmıyor" in str(e.value) and "değişti" not in str(e.value)

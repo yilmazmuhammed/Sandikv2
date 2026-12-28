@@ -505,3 +505,19 @@ def test_installment_field_looks_required(app, world):
         field = re.search(r'<input[^>]*id="number_of_installment"[^>]*>', page).group(0)
         assert " required" in field
         assert re.search(r'<label for="number_of_installment">[^<]+</label>\*', page)
+
+
+def test_request_that_cannot_be_approved_has_no_approve_button(app, world):
+    """Onayın reddedeceği talepte yönetici parayı göndermeden uyarılır; "işle" düğmesi yoktur, "Reddet" vardır."""
+    sid = world["sandik"]
+    with db_session:
+        manager = factories.WebUser[world["manager"]]
+        member = factories.WebUser[world["a"]].members_set.select().first()
+        # Taksit sınırı 10; talep 12 taksitle kalmış (kural sonradan düşmüş gibi)
+        DebtRequest(member_ref=member, amount=Decimal("1000"), number_of_installment=12,
+                    needed_date=date.today(), created_by_ref=manager, status=DebtRequest.STATUS.WAITING)
+        flush()
+    page = _client(app, world["manager"]).get(f"/sandik/{sid}/borc-talepleri", base_url=BASE_URL)
+    text = page.get_data(as_text=True)
+    assert page.status_code == 200 and "Onaylanamaz" in text and "Parayı göndermeyiniz" in text
+    assert "Parayı gönderdim, işle" not in text and "Reddet" in text

@@ -39,8 +39,10 @@ class ITEM_STATE:
     READY = "ready"  # kasa yetiyor, yönetici verebilir
     WAITING_CASH = "waiting_cash"  # kasa yetmiyor / önündeki talep bekliyor
     OVER_LIMIT = "over_limit"  # talep edildikten sonra üyenin limiti düştü, yönetici bakmalı
+    NOT_APPROVABLE = "not_approvable"  # hisse limiti/taksit kuralı değişti ya da bölünüş kayıtlı değil: onay reddedilir
 
-    strings = {READY: "Verilebilir", WAITING_CASH: "Para bekliyor", OVER_LIMIT: "Limit aşıldı"}
+    strings = {READY: "Verilebilir", WAITING_CASH: "Para bekliyor", OVER_LIMIT: "Limit aşıldı",
+               NOT_APPROVABLE: "Onaylanamaz"}
 
 
 def member_limit(member):
@@ -484,6 +486,15 @@ def build_plan(sandik, hypothetical: Optional[HypotheticalRequest] = None):
             items.append(item)
             continue
 
+        # Yönetici parayı önce gönderip sonra "işle" der; onayın reddedeceği talep listede baştan söylenir ve limiti
+        # aşan talep gibi sırayı tutmaz (kullanıcı istedi, 2026-12)
+        problem = None if getattr(request, "is_hypothetical", False) else approval_problem(request)
+        if problem:
+            item["state"] = ITEM_STATE.NOT_APPROVABLE
+            item["problem"] = problem
+            items.append(item)
+            continue
+
         available = remaining
         if sandik.is_type_with_trust_relationship():
             available = min(available, member.max_borrow_amount_from_accepted_trust_links())
@@ -591,6 +602,9 @@ def waiting_state_text(data):
     if state == ITEM_STATE.OVER_LIMIT:
         return ("Talebiniz şu anki borç limitinizin üstünde kaldı. Yönetici sizinle iletişime geçebilir ya da talebi "
                 "iptal edip daha düşük bir tutar isteyebilirsiniz.")
+    if state == ITEM_STATE.NOT_APPROVABLE:
+        return ("Talebiniz bu hâliyle karşılanamıyor: tutar ya da taksit sayısı hisselerinizin sınırlarına uymuyor. "
+                "Talebi iptal edip yenisini gönderebilirsiniz.")
     if state == ITEM_STATE.WAITING_CASH:
         ahead = (f" (önünüzdeki {data['ahead_count']} talebin toplamı {data['ahead_amount']})"
                  if data["ahead_count"] > 0 else "")
@@ -656,6 +670,17 @@ def debt_parts_for_approval(request):
             raise InvalidDebtRequest(f"{share.share_order_of_member}. hisseden {sandik.amount_str(part.amount)} için "
                                      f"en fazla {max_noi} taksit yapılabilir. {changed}")
     return [(part.share_ref, part.amount, part.number_of_installment) for part in parts]
+
+
+def approval_problem(request):
+    """Talep bu hâliyle onaylanamıyorsa sebebi, onaylanabiliyorsa `None`. Kasaya bakmaz (onu `build_plan` yapar)."""
+    try:
+        debt_parts_for_approval(request)
+    except InvalidDebtRequest as e:
+        return str(e)
+    except NoValidRuleFound:
+        return "Bu tutar için taksit kuralı tanımlı değil; önce sandık kuralı ekleyiniz."
+    return None
 
 
 def approve_request(request, approved_by, mt_date=None, notify=None):

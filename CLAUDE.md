@@ -1477,6 +1477,9 @@ Claude yaptı.
 - **Bir üyenin birden çok bekleyen talebi olabilir ve her talep limite ayrı ayrı bakar** (Muhammed istedi):
   bekleyenlerin toplamı limiti geçebilir, çünkü üye her birinin tarihinde o limite ulaşmış olabilir. Sıra planında
   da aynı üyenin öndeki talebi verilmiş sayılmaz. Talepten sonra limit düşerse limiti aşan talep "limit aşıldı" olur.
+  Onayın reddedeceği talep (hisse limiti ya da taksit kuralı değişmiş, bölünüşü kayıtlı değil; `approval_problem`)
+  listede "Onaylanamaz" diye sebebiyle görünür, "işle" düğmesi çıkmaz ve sırayı tutmaz: yönetici parayı önce gönderip
+  sonra işlediği için hatayı o anda öğrenmemelidir (kullanıcı istedi, 2026-12).
   Taksit sayısı 1 ile kuralın verdiği en fazla sayı arasında serbesttir.
 - **Tek hisseye sığmayan talep hisselere bölünür ve üyeye açıkça söylenir** (kullanıcı istedi, 2026-12; ilk sürüm toplam
   tutarın taksit kuralına bakıyordu, oysa borç hisse hisse ayrı borçlar olarak yazılır). Bölme, yöneticinin elle verdiği
