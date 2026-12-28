@@ -104,6 +104,9 @@ class DebtRequestForm(CustomFlaskForm):
 
     def __init__(self, form_title="Borç talebi", form_id="debt-request-form", *args, **kwargs):
         super().__init__(form_title=form_title, form_id=form_id, *args, **kwargs)
+        # Sunucuda isteğe bağlıdır (yerine `share_installments` gelebilir) ama ekranda zorunlu görünür: yıldız ve
+        # `required`. Taksitler hisse hisse sorulurken alan gizlenir, `required`ı ekrandaki JS kaldırır.
+        self.number_of_installment.flags.required = True
 
     def share_installments_list(self):
         """`share_installments` alanını sayı listesine çevirir; boşsa `None`. Okunamazsa `ValueError`."""

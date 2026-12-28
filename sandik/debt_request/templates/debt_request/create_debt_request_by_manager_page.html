@@ -43,6 +43,7 @@
         const parts = data.parts || [];
         perShare = parts.length > 1 && data.uniform === false;
         $installmentGroup.toggle(!perShare);
+        $installment.prop("required", !perShare);  // gizli zorunlu alan formun gönderilmesini engellerdi
         const key = perShare ? JSON.stringify(parts) : "";
         if (key === shareKey) {
           return;
@@ -56,7 +57,7 @@
         parts.forEach(function (part, i) {
           const $group = $('<div class="form-group"><div class="col-lg-3 control-label"></div><div class="col-lg-9"></div></div>');
           $group.find(".control-label").text(part.share_order + ". hisseden " + part.amount.text + " · taksit*");
-          $('<input type="number" class="form-control" min="1" inputmode="numeric">')
+          $('<input type="number" class="form-control" min="1" inputmode="numeric" required>')
             .attr({max: part.max_installments, placeholder: "1 - " + part.max_installments})
             .val(previous.length === parts.length ? previous[i] : "")
             .appendTo($group.find(".col-lg-9"));

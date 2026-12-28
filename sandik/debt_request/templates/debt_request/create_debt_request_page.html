@@ -548,6 +548,7 @@
     formParts = r.parts || [];
     formPerShare = formParts.length > 1 && r.uniform === false;
     $noiGroup.style.display = formPerShare ? "none" : "";
+    $noi.required = !formPerShare;  // gizli zorunlu alan formun gönderilmesini engellerdi
     const key = formPerShare ? JSON.stringify(formParts) : "";
     if (key === shareInstKey) return;
     shareInstKey = key;
@@ -559,7 +560,7 @@
                            part.share_order + ". hisseden " + part.amount.text + " · kaç taksit?*"));
       const col = el("div", "col-lg-9");
       const input = el("input", "form-control");
-      input.type = "number"; input.min = 1; input.max = part.max_installments; input.inputMode = "numeric";
+      input.type = "number"; input.min = 1; input.max = part.max_installments; input.required = true; input.inputMode = "numeric";
       input.placeholder = "1 - " + part.max_installments;
       input.addEventListener("input", schedulePreview);
       col.appendChild(input);

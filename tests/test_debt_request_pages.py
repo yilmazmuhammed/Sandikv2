@@ -494,3 +494,14 @@ def test_split_request_asks_installments_share_by_share(app, world):
 def member_id(world):
     with db_session:
         return factories.WebUser[world["a"]].members_set.select().first().id
+
+
+def test_installment_field_looks_required(app, world):
+    """Alan sunucuda isteğe bağlıdır (hisse hisse taksit gelebilir) ama iki ekranda da zorunlu görünür."""
+    sid = world["sandik"]
+    for user, url in ((world["a"], f"/sandik/{sid}/borc-iste"),
+                      (world["manager"], f"/sandik/{sid}/borc-talepleri/ekle")):
+        page = _client(app, user).get(url, base_url=BASE_URL).get_data(as_text=True)
+        field = re.search(r'<input[^>]*id="number_of_installment"[^>]*>', page).group(0)
+        assert " required" in field
+        assert re.search(r'<label for="number_of_installment">[^<]+</label>\*', page)
