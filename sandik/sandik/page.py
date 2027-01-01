@@ -54,19 +54,19 @@ def create_sandik_page():
 @sandik_page_bp.route("/<int:sandik_id>/guncelle", methods=["GET", "POST"])
 @sandik_authorization_required(permission="write")
 def update_sandik_page(sandik_id):
-    form = forms.UpdateSandikForm(sandik=g.sandik)
+    form = forms.UpdateSandikForm()
 
     if form.validate_on_submit():
         form_data = flask_form_to_dict(request_form=request.form, allowed=form, with_empty_fields=True,
                                        boolean_fields=["is_debt_request_enabled"])
-        utils.update_sandik(sandik=g.sandik, updated_by=current_user, **form_data)
+        db.update_sandik(sandik=g.sandik, updated_by=current_user, **form_data)
 
         return redirect(url_for("sandik_page_bp.sandik_detail_page", sandik_id=sandik_id))
 
     if not form.is_submitted():
         form.fill_values_with_sandik(sandik=g.sandik)
 
-    return render_template("sandik/update_sandik_page.html",
+    return render_template("utils/form_layout.html",
                            page_info=FormPI(title="Sandık bilgilerini güncelle", form=form, active_dropdown='sandik'))
 
 
@@ -199,29 +199,29 @@ def update_sandik_type_page(sandik_id):
                            page_info=FormPI(title="Sandık türünü değiştir", form=form, active_dropdown='sandik'))
 
 
-@sandik_page_bp.route("/<int:sandik_id>/aidat-turunu-guncelle", methods=["GET", "POST"])
+@sandik_page_bp.route("/<int:sandik_id>/aidati-guncelle", methods=["GET", "POST"])
 @sandik_authorization_required(permission="write")
-def update_contribution_type_page(sandik_id):
-    """Sabit aidat <-> üyeye göre aidat. Sabit aidata geçmek bütün üyelerin aidatını değiştirir (CLAUDE.md)."""
-    form = forms.ContributionTypeForm(sandik=g.sandik)
-    if form.is_submitted() and not form.is_for_current_state():
-        flash("Sandığın aidat türü siz bu sayfadayken değişmiş, bir işlem yapılmadı. Lütfen yeniden bakınız.", "warning")
-        return redirect(url_for("sandik_page_bp.update_contribution_type_page", sandik_id=sandik_id))
+def update_contribution_page(sandik_id):
+    """Aidat türü ve miktarı (CLAUDE.md → "Aidat türü")"""
+    form = forms.ContributionForm(sandik=g.sandik)
 
     if form.validate_on_submit():
-        amount = form.contribution_amount.data if form.contribution_amount else None
-        utils.update_contribution_type(sandik=g.sandik, contribution_type=form.target, updated_by=current_user,
-                                       contribution_amount=amount)
+        utils.update_contribution(
+            sandik=g.sandik, updated_by=current_user, contribution_type=int(form.contribution_type.data),
+            contribution_amount=form.contribution_amount.data,
+            update_contributions_of_this_month=bool(form.update_contributions_of_this_month.data))
         return redirect(url_for("sandik_page_bp.sandik_detail_page", sandik_id=sandik_id))
 
     g.contribution_amounts = utils.get_contribution_amounts_of_members(sandik=g.sandik)
     if not form.is_submitted():
-        form.contribution_type.data = str(form.target)
-        if form.contribution_amount and g.contribution_amounts:
+        form.contribution_type.data = str(g.sandik.contribution_type)
+        if g.sandik.is_contribution_fixed():
+            form.contribution_amount.data = g.sandik.contribution_amount
+        elif g.contribution_amounts:
             form.contribution_amount.data = g.contribution_amounts[0][0]  # en çok kullanılan aidat
 
-    return render_template("sandik/update_contribution_type_page.html",
-                           page_info=FormPI(title="Aidat türünü değiştir", form=form, active_dropdown='sandik'))
+    return render_template("sandik/update_contribution_page.html",
+                           page_info=FormPI(title="Aidatı güncelle", form=form, active_dropdown='sandik'))
 
 
 """

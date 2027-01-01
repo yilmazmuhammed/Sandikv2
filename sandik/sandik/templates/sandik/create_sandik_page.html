@@ -1,18 +1,7 @@
 {% extends "utils/form_layout.html" %}
 
 {% block js_block2 %}
-<script>
-  // Aidat miktarı yalnızca sabit aidatta sorulur (1: Sandik.CONTRIBUTION_TYPE.FIXED)
-  $(function () {
-    const $type = $("#contribution_type"), $amount = $("#contribution_amount");
-    function toggleAmount() {
-      const isFixed = $type.val() === "1";
-      $amount.prop("disabled", !isFixed).prop("required", isFixed).closest(".form-group").toggle(isFixed);
-    }
-    $type.on("change", toggleAmount);
-    toggleAmount();
-  });
-</script>
+{% include "sandik/parts/contribution_amount_toggle.html" %}
 {% endblock %}
 
 {% block content_under_form_block %}

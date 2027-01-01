@@ -133,7 +133,7 @@
                   {{ g.sandik.contribution_type_str() }}
                   {% if current_user.is_authenticated and current_user.has_permission(sandik=g.sandik, permission="write") %}
                   <span class="pull-right">
-                    {{ macros.button(url=url_for("sandik_page_bp.update_contribution_type_page", sandik_id=g.sandik.id), icon="glyphicon glyphicon-pencil", size="xs", type="info", title="Aidat türünü değiştir") }}
+                    {{ macros.button(url=url_for("sandik_page_bp.update_contribution_page", sandik_id=g.sandik.id), icon="glyphicon glyphicon-pencil", size="xs", type="info", title="Aidatı güncelle") }}
                   </span>
                   {% endif %}
                 </td>

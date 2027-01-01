@@ -115,38 +115,27 @@ def update_sandik_type(sandik, sandik_type: int, updated_by):
     db.update_sandik(sandik=sandik, type=sandik_type, updated_by=updated_by)
 
 
-def _apply_fixed_contribution_to_members(sandik, updated_by):
-    """Aktif üyelerin aidatını sandığınkine eşitler. Oluşturulmuş aidat kayıtlarına dokunulmaz; değişen her üyenin
-    eski ve yeni tutarı seyir defterine yazılır."""
-    for member in sandik.get_active_members():
-        if member.contribution_amount != sandik.contribution_amount:
-            update_member_of_sandik(member=member, updated_by=updated_by,
-                                    contribution_amount=sandik.contribution_amount)
+def update_contribution(sandik: Sandik, contribution_type: int, updated_by, contribution_amount=None,
+                        update_contributions_of_this_month=False):
+    """Aidat türünü ve miktarını günceller.
 
-
-def update_sandik(sandik: Sandik, updated_by, contribution_amount=None, **kwargs):
-    """Aidat yalnızca sabit aidatlı sandıkta güncellenir (bütün üyelerinkiyle birlikte); diğerinde yok sayılır."""
-    if sandik.is_contribution_fixed() and contribution_amount is not None:
-        # Form verisi `flask_form_to_dict`ten string olarak gelir
-        kwargs["contribution_amount"] = Decimal(contribution_amount)
-    db.update_sandik(sandik=sandik, updated_by=updated_by, **kwargs)
-    if "contribution_amount" in kwargs:
-        _apply_fixed_contribution_to_members(sandik=sandik, updated_by=updated_by)
-    return sandik
-
-
-def update_contribution_type(sandik: Sandik, contribution_type: int, updated_by, contribution_amount=None):
-    """Aidat türünü değiştirir.
-
-    Sabit aidata geçerken bütün aktif üyelerin aidatı `contribution_amount` olur. Üyeye göre aidata geçerken hiçbir
-    tutar değişmez: herkes o günkü aidatıyla devam eder (sandığınki durur ama artık okunmaz).
+    Sabit aidatta bütün aktif üyelerin aidatı `contribution_amount` olur; `update_contributions_of_this_month` verilirse
+    bu ayın oluşmuş aidatları da (ödenmiş olanlar dahil) ona çekilir. Üyeye göre aidatta hiçbir tutar değişmez
+    (sandığınki durur ama artık okunmaz).
     """
-    if contribution_type == Sandik.CONTRIBUTION_TYPE.FIXED:
-        db.update_sandik(sandik=sandik, updated_by=updated_by, contribution_type=contribution_type,
-                         contribution_amount=contribution_amount)
-        _apply_fixed_contribution_to_members(sandik=sandik, updated_by=updated_by)
-    else:
+    if contribution_type == Sandik.CONTRIBUTION_TYPE.BY_MEMBER:
         db.update_sandik(sandik=sandik, updated_by=updated_by, contribution_type=contribution_type)
+        return
+
+    db.update_sandik(sandik=sandik, updated_by=updated_by, contribution_type=contribution_type,
+                     contribution_amount=contribution_amount)
+    for member in sandik.get_active_members():
+        if member.contribution_amount != contribution_amount:
+            update_member_of_sandik(member=member, updated_by=updated_by, contribution_amount=contribution_amount)
+    if update_contributions_of_this_month:
+        for contribution in transaction_db.get_contributions_of_current_period(sandik=sandik):
+            transaction_utils.change_contribution_amount(contribution=contribution, amount=contribution_amount,
+                                                         updated_by=updated_by)
 
 
 def get_contribution_amounts_of_members(sandik):

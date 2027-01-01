@@ -37,6 +37,25 @@ def pay_contribution(contribution, amount, money_transaction, created_by):
                                  is_auto=True, created_by=created_by)
 
 
+def change_contribution_amount(contribution, amount, updated_by):
+    """Aidatın tutarını değiştirir. Yeni tutardan fazla ödenmişse fazlası üyenin işleme konmamış parası olur."""
+    payments = []
+    if contribution.get_paid_amount() > amount:
+        for sub_receipt in contribution.sub_receipts_set.select().order_by(SubReceipt.id)[:]:
+            payments.append((sub_receipt.money_transaction_ref, sub_receipt.amount))
+            remove_revenue_sub_receipt(sub_receipt=sub_receipt, removed_by=updated_by)
+
+    db.update_contribution_amount(contribution=contribution, amount=amount, updated_by=updated_by)
+
+    remaining_amount = amount
+    for money_transaction, paid_amount in payments:
+        payable_amount = min(paid_amount, remaining_amount)
+        if payable_amount > 0:
+            pay_contribution(contribution=contribution, amount=payable_amount, money_transaction=money_transaction,
+                             created_by=updated_by)
+            remaining_amount -= payable_amount
+
+
 def pay_installment(installment, amount, money_transaction, created_by):
     return db.create_sub_receipt(money_transaction=money_transaction, installment_ref=installment, amount=amount,
                                  is_auto=True, created_by=created_by)
