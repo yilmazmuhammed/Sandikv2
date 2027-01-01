@@ -103,6 +103,7 @@ class Share(db.Entity):
     share_order_of_member = Required(int)
     date_of_opening = Required(date, default=lambda: date.today())
     is_active = Required(bool, default=True)
+    is_frozen = Required(bool, default=False)  # aidatı 0 olur, yeni borç alınamaz; hisse yine aktiftir
     sub_receipts_set = Set('SubReceipt')
     contributions_set = Set('Contribution')
     debts_set = Set('Debt')

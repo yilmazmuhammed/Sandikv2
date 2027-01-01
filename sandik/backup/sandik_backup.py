@@ -176,7 +176,7 @@ def collect_sheets(sandik: Sandik, now: datetime = None):
 
     # Hisseler
     rows = [(s.id, _name_of(s.member_ref), s.share_order_of_member, s.date_of_opening,
-             "Aktif" if s.is_active else "Kapatıldı")
+             "Kapatıldı" if not s.is_active else "Donduruldu" if s.is_frozen else "Aktif")
             for s in sorted(shares, key=lambda s: (turkish_sort_key(_name_of(s.member_ref)), s.share_order_of_member))]
     sheets.append(Sheet("Hisseler", [("Hisse no", NUMBER), ("Üye", TEXT), ("Kaçıncı hisse", NUMBER),
                                      ("Açılış tarihi", DATE), ("Durum", TEXT)], rows))
