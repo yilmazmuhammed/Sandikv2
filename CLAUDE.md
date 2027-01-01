@@ -658,7 +658,7 @@ Böylece deploy **elle bir adım gerektirmez**: ana sitenin `/paw`ından git pul
 - Çok işçili sunucuda iki süreç aynı anda taşıma denerse kaybeden hata alır, diğerinin kaydı yazmasını en fazla 10 sn
   bekler ve atlar (`_wait_until_applied_by_another_process`). Eskiden tek sefer bakıyordu; MySQL 8'de denenince
   (2027-01) geç kalan işçi "Duplicate column name" ile açılamıyordu.
-- Yerelde MySQL denemesi gerçek **MySQL 8** ile yapılır, MariaDB ile değil: Pony'nin Json sütunları için ürettiği
+- **Canlı veritabanı MySQL 5.7.44'tür** (2027-01). Yerelde deneme gerçek **MySQL** ile yapılır, MariaDB ile değil: Pony'nin Json sütunları için ürettiği
   `CAST(... AS JSON)` MariaDB'de sözdizimi hatasıdır (üye güncelleme 500 verir).
 - Hata **yukarı fırlatılır**: uygulamanın yarım şemayla açılmaması gerekir.
 - `database_target_from_env()` hem `db.bind()` hem taşımalar tarafından kullanılır; ikisinin farklı
