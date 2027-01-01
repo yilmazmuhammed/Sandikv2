@@ -1,0 +1,13 @@
+{% extends "utils/form_layout.html" %}
+
+{% block content_under_form_block %}
+  <div class="alert alert-info" style="max-width:600px; margin: 20px auto;">
+    {% if g.sandik.is_contribution_fixed() %}
+      Bu sandıkta aidat <b>sabittir</b>: aidat miktarını değiştirirseniz bütün üyelerin aidatı değişir. Yeni miktar
+      bundan sonra oluşacak aidatlarda geçerli olur, oluşmuş aidatlar değişmez.
+    {% else %}
+      Bu sandıkta aidat <b>üyeye göre değişir</b>: aidatlar üyelerin kendi sayfasından düzenlenir.
+    {% endif %}
+    <a href="{{ url_for('sandik_page_bp.update_contribution_type_page', sandik_id=g.sandik.id) }}" style="text-decoration: underline;">Aidat türünü değiştir</a>
+  </div>
+{% endblock %}

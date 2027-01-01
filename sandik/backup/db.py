@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 from datetime import datetime, date
+from decimal import Decimal
 
 from pony.orm import Set, Optional, Required
 from pony.orm.core import EntityMeta, flush
@@ -100,6 +101,19 @@ def restore_table(table, rows):
                     # Buraya girmesi beklenmiyor
                     pass
         table(**row)
+
+
+def fill_missing_contribution_types(backup_data):
+    """Aidat türünden önce alınmış yedekte türü üyelerin aidatından çıkarır (`0004_aidat_turu` taşımasıyla aynı kural)"""
+    for sandik_row in backup_data["Sandik"]:
+        if "contribution_type" in sandik_row:
+            continue
+        amount = Decimal(sandik_row["contribution_amount"])
+        is_fixed = amount > 0 and all(
+            Decimal(m["contribution_amount"]) == amount for m in backup_data["Member"]
+            if m["sandik_ref"] == sandik_row["id"] and m["is_active"])
+        sandik_row["contribution_type"] = (Sandik.CONTRIBUTION_TYPE.FIXED if is_fixed
+                                           else Sandik.CONTRIBUTION_TYPE.BY_MEMBER)
 
 
 def reset_database(database_tables):

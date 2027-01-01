@@ -26,7 +26,11 @@
             {% if current_user.is_authenticated and current_user.has_permission(sandik=g.sandik, permission="write") %}
             {% set _cell %}
               <tr>
+                {% if g.sandik.is_contribution_fixed() %}
                 <td>{{ macros.button(url=url_for('sandik_page_bp.confirm_membership_application_page', sandik_id=g.sandik.id, web_user_id=web_user.id), icon='fa fa-check', type='info', size='xs', title='Onayla', confirm_msg='Üyeyi onaylamak istediğinize emin misiniz?', method='post') }}</td>
+                {% else %}
+                <td>{{ macros.button(url=url_for('sandik_page_bp.confirm_membership_application_with_amount_page', sandik_id=g.sandik.id, web_user_id=web_user.id), icon='fa fa-check', type='info', size='xs', title='Aidatını girip onayla') }}</td>
+                {% endif %}
                 <td style='padding:5px;'></td>
                 <td>{{ macros.button(url=url_for('sandik_page_bp.reject_membership_application_page', sandik_id=g.sandik.id, web_user_id=web_user.id), icon='fa fa-trash', type='danger', size='xs', title='Reddet', confirm_msg='Üyeyi reddetmek istediğinize emin misiniz?', method='post') }}</td>
               </tr>
