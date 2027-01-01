@@ -62,7 +62,11 @@
             {% if current_user.is_authenticated and current_user.has_permission(sandik=g.sandik, permission="write") %}
             {% set _cell %}
               <tr>
+                {% if g.sandik.is_contribution_fixed() %}
                 <td>{{ macros.button(url=url_for('sandik_page_bp.confirm_membership_application_page', sandik_id=g.sandik.id, web_user_id=web_user.id), icon='fa fa-check', type='info', size='xs', title='Onayla', confirm_msg='Üyeyi onaylamak istediğinize emin misiniz?', method='post') }}</td>
+                {% else %}
+                <td>{{ macros.button(url=url_for('sandik_page_bp.confirm_membership_application_with_amount_page', sandik_id=g.sandik.id, web_user_id=web_user.id), icon='fa fa-check', type='info', size='xs', title='Aidatını girip onayla') }}</td>
+                {% endif %}
                 <td style='padding:5px;'></td>
                 <td>{{ macros.button(url=url_for('sandik_page_bp.reject_membership_application_page', sandik_id=g.sandik.id, web_user_id=web_user.id), icon='fa fa-trash', type='danger', size='xs', title='Reddet', confirm_msg='Üyeyi reddetmek istediğinize emin misiniz?', method='post') }}</td>
               </tr>
@@ -124,9 +128,22 @@
                 <td>{{ g.sandik.date_of_opening.strftime("%d.%m.%Y") }}</td>
               </tr>
               <tr class="row">
+                <th>Aidat türü:</th>
+                <td>
+                  {{ g.sandik.contribution_type_str() }}
+                  {% if current_user.is_authenticated and current_user.has_permission(sandik=g.sandik, permission="write") %}
+                  <span class="pull-right">
+                    {{ macros.button(url=url_for("sandik_page_bp.update_contribution_type_page", sandik_id=g.sandik.id), icon="glyphicon glyphicon-pencil", size="xs", type="info", title="Aidat türünü değiştir") }}
+                  </span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% if g.sandik.is_contribution_fixed() %}
+              <tr class="row">
                 <th>Aidat miktarı:</th>
                 <td>{{ g.sandik.contribution_amount|money(g.sandik) }}</td>
               </tr>
+              {% endif %}
               <tr class="row">
                 <th>Durumu:</th>
                 <td>{% if g.sandik.is_active %}Aktif{% else %}Pasif{% endif %}</td>

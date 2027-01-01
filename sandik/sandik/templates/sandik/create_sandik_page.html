@@ -1,0 +1,23 @@
+{% extends "utils/form_layout.html" %}
+
+{% block js_block2 %}
+<script>
+  // Aidat miktarı yalnızca sabit aidatta sorulur (1: Sandik.CONTRIBUTION_TYPE.FIXED)
+  $(function () {
+    const $type = $("#contribution_type"), $amount = $("#contribution_amount");
+    function toggleAmount() {
+      const isFixed = $type.val() === "1";
+      $amount.prop("disabled", !isFixed).prop("required", isFixed).closest(".form-group").toggle(isFixed);
+    }
+    $type.on("change", toggleAmount);
+    toggleAmount();
+  });
+</script>
+{% endblock %}
+
+{% block content_under_form_block %}
+  <div class="alert alert-info" style="max-width:600px; margin: 20px auto;">
+    <p><b>Sabit aidat:</b> Aidatı sandık belirler, bütün üyeler aynı aidatı öder. Üyelerin aidatı tek tek değiştirilemez.</p>
+    <p style="margin-bottom: 0;"><b>Üyeye göre değişen aidat:</b> Sandığın aidatı yoktur, her üyenin aidatı üye eklenirken ayrı ayrı girilir.</p>
+  </div>
+{% endblock %}

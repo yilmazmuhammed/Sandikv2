@@ -57,4 +57,22 @@ MIGRATIONS = [
                       default={"mysql": "0", "postgres": "false", "sqlite": "0"}),
         ],
     ),
+    Migration(
+        name="0004_aidat_turu",
+        description="Sandığın aidat türü (1: sabit aidat, 2: üyeye göre değişen aidat)",
+        operations=[
+            # Tür var olan kayıtlardan çıkarılır, **hiçbir aidat tutarı değiştirilmez**: bütün aktif üyelerinin
+            # aidatı sandığınkiyle aynı olan sandık sabit aidatlı sayılır, geri kalan herkes (modeldeki `default`
+            # gibi) "üyeye göre" kalır. Yönetici türü sonradan kendisi değiştirebilir.
+            AddColumn("Sandik", "contribution_type", "INTEGER NOT NULL", default="2"),
+            RunSql(lambda b: (
+                "UPDATE {sandik} SET {contribution_type} = 1 WHERE {contribution_amount} > 0 AND NOT EXISTS ("
+                "SELECT 1 FROM {member} WHERE {member}.{sandik_ref} = {sandik}.{id} AND {member}.{is_active} "
+                "AND {member}.{contribution_amount} <> {sandik}.{contribution_amount})"
+            ).format(sandik=b.qname("Sandik"), member=b.qname("Member"),
+                     **{name: b.qname(name) for name in ("contribution_type", "contribution_amount", "sandik_ref",
+                                                         "id", "is_active")}),
+                description="üyelerinin aidatı aynı olan sandıklar sabit aidatlı sayıldı", table="Member"),
+        ],
+    ),
 ]

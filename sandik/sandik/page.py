@@ -18,7 +18,7 @@ from sandik.sandik.exceptions import TrustRelationshipAlreadyExist, TrustRelatio
 from sandik.sandik.requirement import sandik_required, sandik_authorization_required, to_be_member_of_sandik_required, \
     trust_relationship_required, to_be_member_or_manager_of_sandik_required, sandik_type_required, sandik_rule_required, \
     member_required
-from sandik.utils import LayoutPI, get_next_url, safe_referrer, sandik_preferences
+from sandik.utils import LayoutPI, get_next_url, rollback_and_reload, safe_referrer, sandik_preferences
 from sandik.backup import sandik_backup
 from sandik.utils.db_models import Sandik, SandikBackupPreference
 
@@ -43,11 +43,11 @@ def create_sandik_page():
 
     if form.validate_on_submit():
         form_data = flask_form_to_dict(request_form=request.form, allowed=form)
-        sandik = db.create_sandik(created_by=current_user, **form_data)
+        sandik = utils.create_sandik(created_by=current_user, **form_data)
         db.save()
         return redirect(url_for("sandik_page_bp.sandik_detail_page", sandik_id=sandik.id))
 
-    return render_template("utils/form_layout.html",
+    return render_template("sandik/create_sandik_page.html",
                            page_info=FormPI(title="Sandık oluştur", form=form, active_dropdown='sandik'))
 
 
@@ -66,7 +66,7 @@ def update_sandik_page(sandik_id):
     if not form.is_submitted():
         form.fill_values_with_sandik(sandik=g.sandik)
 
-    return render_template("utils/form_layout.html",
+    return render_template("sandik/update_sandik_page.html",
                            page_info=FormPI(title="Sandık bilgilerini güncelle", form=form, active_dropdown='sandik'))
 
 
@@ -199,6 +199,31 @@ def update_sandik_type_page(sandik_id):
                            page_info=FormPI(title="Sandık türünü değiştir", form=form, active_dropdown='sandik'))
 
 
+@sandik_page_bp.route("/<int:sandik_id>/aidat-turunu-guncelle", methods=["GET", "POST"])
+@sandik_authorization_required(permission="write")
+def update_contribution_type_page(sandik_id):
+    """Sabit aidat <-> üyeye göre aidat. Sabit aidata geçmek bütün üyelerin aidatını değiştirir (CLAUDE.md)."""
+    form = forms.ContributionTypeForm(sandik=g.sandik)
+    if form.is_submitted() and not form.is_for_current_state():
+        flash("Sandığın aidat türü siz bu sayfadayken değişmiş, bir işlem yapılmadı. Lütfen yeniden bakınız.", "warning")
+        return redirect(url_for("sandik_page_bp.update_contribution_type_page", sandik_id=sandik_id))
+
+    if form.validate_on_submit():
+        amount = form.contribution_amount.data if form.contribution_amount else None
+        utils.update_contribution_type(sandik=g.sandik, contribution_type=form.target, updated_by=current_user,
+                                       contribution_amount=amount)
+        return redirect(url_for("sandik_page_bp.sandik_detail_page", sandik_id=sandik_id))
+
+    g.contribution_amounts = utils.get_contribution_amounts_of_members(sandik=g.sandik)
+    if not form.is_submitted():
+        form.contribution_type.data = str(form.target)
+        if form.contribution_amount and g.contribution_amounts:
+            form.contribution_amount.data = g.contribution_amounts[0][0]  # en çok kullanılan aidat
+
+    return render_template("sandik/update_contribution_type_page.html",
+                           page_info=FormPI(title="Aidat türünü değiştir", form=form, active_dropdown='sandik'))
+
+
 """
 ########################################################################################################################
 ################################################  Güven bağı sayfaları  ################################################
@@ -322,9 +347,6 @@ def add_member_to_sandik_page(sandik_id):
         except (AddMemberException, WebUserIsAlreadyMember, NoValidRuleFound) as e:
             flash(str(e), "danger")
 
-    if request.method == "GET":
-        form.contribution_amount.data = g.sandik.contribution_amount
-
     return render_template("utils/form_layout.html",
                            page_info=FormPI(title="Sandığa üye ekle", form=form, active_dropdown='members'))
 
@@ -340,8 +362,9 @@ def update_member_of_sandik_page(sandik_id, member_id):
             updated_values = {
                 "detail": form.detail.data,
                 "date_of_membership": form.date_of_membership.data,
-                "contribution_amount": form.contribution_amount.data
             }
+            if not g.sandik.is_contribution_fixed():
+                updated_values["contribution_amount"] = form.contribution_amount.data
             if form.email_address.data != g.member.web_user_ref.email_address:
                 web_user = auth_db.get_web_user(email_address=form.email_address.data)
                 if not web_user:
@@ -366,6 +389,11 @@ def update_member_of_sandik_page(sandik_id, member_id):
 @sandik_authorization_required(permission="write")
 @web_user_required
 def confirm_membership_application_page(sandik_id, web_user_id):
+    if not g.sandik.is_contribution_fixed():
+        # Sandığın aidatı yoktur, üyeninki sorulur
+        return redirect(url_for("sandik_page_bp.confirm_membership_application_with_amount_page",
+                                sandik_id=sandik_id, web_user_id=web_user_id))
+
     try:
         utils.confirm_membership_application(sandik=g.sandik, web_user=g.web_user, confirmed_by=current_user)
         utils.Notification.MembershipApplication.send_confirming_notification(sandik=g.sandik, web_user=g.web_user)
@@ -373,6 +401,33 @@ def confirm_membership_application_page(sandik_id, web_user_id):
         flash("Kullanıcı zaten bu sandığın üyesi.", "danger")
 
     return redirect(safe_referrer(url_for("sandik_page_bp.membership_applications_to_sandik_page", sandik_id=sandik_id)))
+
+
+@sandik_page_bp.route("/<int:sandik_id>/basvuru-onayla/<int:web_user_id>/aidat", methods=["GET", "POST"])
+@sandik_authorization_required(permission="write")
+@web_user_required
+def confirm_membership_application_with_amount_page(sandik_id, web_user_id):
+    """Üyeye göre aidatlı sandıkta başvuru onayı: üyenin aidatı burada girilir"""
+    applications_url = url_for("sandik_page_bp.membership_applications_to_sandik_page", sandik_id=sandik_id)
+    if g.sandik.is_contribution_fixed() or g.web_user not in g.sandik.applicant_web_users_set:
+        flash("Başvuru bulunamadı ya da sandığın aidat türü değişti.", "warning")
+        return redirect(applications_url)
+
+    form = forms.ConfirmMembershipForm(sandik=g.sandik)
+    if form.validate_on_submit():
+        try:
+            utils.confirm_membership_application(sandik=g.sandik, web_user=g.web_user, confirmed_by=current_user,
+                                                 contribution_amount=form.contribution_amount.data)
+            utils.Notification.MembershipApplication.send_confirming_notification(sandik=g.sandik,
+                                                                                  web_user=g.web_user)
+            return redirect(applications_url)
+        except (MembershipException, NoValidRuleFound) as e:
+            rollback_and_reload()
+            flash(str(e), "danger")
+
+    return render_template("utils/form_layout.html",
+                           page_info=FormPI(title=f"Üyeliği onayla: {g.web_user.name_surname}", form=form,
+                                            active_dropdown='members'))
 
 
 @sandik_page_bp.route("/<int:sandik_id>/basvuru-reddet/<int:web_user_id>", methods=["POST"])

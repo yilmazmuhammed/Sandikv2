@@ -844,6 +844,20 @@ class Sandik(db.Entity):
     # Borç talebi özelliği (`sandik/debt_request/`) bu sandıkta açık mı? Her sandıkta kapalı başlar.
     # Var olan veritabanlarına `0003_borc_talebi` taşımasıyla eklenir.
     is_debt_request_enabled = Required(bool, default=False)
+    # Aidatı sandık mı belirler, üye mi (bkz. CONTRIBUTION_TYPE). Var olan veritabanlarına `0004_aidat_turu`
+    # taşımasıyla eklenir. Varsayılan "üyeye göre"dir: tür bilinmiyorsa hiçbir üyenin aidatı değiştirilmez.
+    contribution_type = Required(int, default=2)
+
+    class CONTRIBUTION_TYPE:
+        """Hesaplar her zaman `Member.contribution_amount`tan yapılır; tür, onu kimin belirlediğini söyler.
+
+        FIXED: aidat sandığındır (`Sandik.contribution_amount`), bütün aktif üyelerinki ona eşittir ve tek tek
+        değiştirilemez. BY_MEMBER: aidat üyenindir; `Sandik.contribution_amount` **okunmaz**.
+        """
+        FIXED = 1
+        BY_MEMBER = 2
+
+        strings = {FIXED: "Sabit aidat", BY_MEMBER: "Üyeye göre değişen aidat"}
 
     class TYPE:
         CLASSIC = 1
@@ -863,6 +877,12 @@ class Sandik(db.Entity):
 
     def type_str(self):
         return self.TYPE.strings.get(self.type, "UNKNOWN")
+
+    def is_contribution_fixed(self):
+        return self.contribution_type == self.CONTRIBUTION_TYPE.FIXED
+
+    def contribution_type_str(self):
+        return self.CONTRIBUTION_TYPE.strings.get(self.contribution_type, "UNKNOWN")
 
     def currency_str(self):
         return money.name_of(self.currency)

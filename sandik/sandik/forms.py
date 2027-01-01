@@ -4,7 +4,7 @@ from flask import url_for
 from markupsafe import Markup
 
 from wtforms import StringField, IntegerField, TextAreaField, SubmitField, SelectField, BooleanField, EmailField, \
-    DateField, DecimalField, Label
+    DateField, DecimalField, HiddenField, Label
 from wtforms.validators import NumberRange, Optional, Email, ValidationError
 
 from sandik.auth import db as auth_db
@@ -18,6 +18,19 @@ from flask_wtf import FlaskForm
 from sandik.utils.db_models import RemainingMoneyPreference, Sandik, SmsPackage, SandikRule, SandikBackupPreference
 from sandik.utils.forms import CustomFlaskForm, apply_currency_to_amount_field, input_required_validator, \
     max_length_validator
+
+
+def show_fixed_contribution_amount(field, sandik):
+    """Sabit aidatlı sandıkta üyenin aidat alanını salt görünür yapar.
+
+    Kapalı (`disabled`) alan gönderilmez; gönderilse de sayfalar bu sandıkta formdaki tutarı okumaz.
+    """
+    field.label.text = "Aidat miktarı (sandığın sabit aidatı):"
+    field.validators = []
+    field.flags.required = False
+    field.render_kw = {"disabled": ""}
+    field.data = sandik.contribution_amount
+    field.places = money.places_of(sandik.currency)
 
 
 class SandikForm(CustomFlaskForm):
@@ -48,11 +61,20 @@ class SandikForm(CustomFlaskForm):
         coerce=str,
     )
 
+    contribution_type = SelectField(
+        label="Aidat türü:",
+        validators=[
+            input_required_validator("Aidat türü"),
+        ],
+        choices=[("", "Aidat türünü seçiniz...")],
+        coerce=str,
+    )
+
     contribution_amount = DecimalField(
         label="Aidat miktarı:",
         validators=[
             input_required_validator("Aidat miktarı"),
-            NumberRange(min=0, message="Aidat miktarını sayı olarak giriniz"),
+            NumberRange(min=0.001, message="Aidat miktarı 0'dan büyük bir sayı olmalıdır"),
         ],
         render_kw={"placeholder": "0"},
     )
@@ -78,6 +100,13 @@ class SandikForm(CustomFlaskForm):
         if self.currency:
             self.currency.choices += [(str(value), text)
                                       for value, text in Sandik.CURRENCY.strings.items()]
+        if self.contribution_type:
+            self.contribution_type.choices += [(str(value), text)
+                                               for value, text in Sandik.CONTRIBUTION_TYPE.strings.items()]
+            if self.contribution_type.data == str(Sandik.CONTRIBUTION_TYPE.BY_MEMBER):
+                # Üyeye göre aidatlı sandığın aidatı yoktur; alan sayfada gizlenir, gelse de kullanılmaz
+                self.contribution_amount.validators = [Optional()]
+                self.contribution_amount.flags.required = False
 
     def selected_currency(self):
         """Aidat miktarının hangi para biriminde doğrulanacağı"""
@@ -92,6 +121,8 @@ class SandikForm(CustomFlaskForm):
         bilinemez; bu yüzden kontrol sunucuda yapılır. (Düzenleme formunda `step` zaten
         sandığın biriminden geliyor, bu kontrol orada ikinci bir emniyet.)
         """
+        if self.contribution_type and self.contribution_type.data == str(Sandik.CONTRIBUTION_TYPE.BY_MEMBER):
+            return  # tutar kullanılmayacak
         currency = self.selected_currency()
         if currency is None or field.data is None:
             return
@@ -106,7 +137,8 @@ class SandikForm(CustomFlaskForm):
             self.type.data = str(sandik.type)
         if self.currency:
             self.currency.data = str(sandik.currency)
-        self.contribution_amount.data = sandik.contribution_amount
+        if self.contribution_amount:
+            self.contribution_amount.data = sandik.contribution_amount
         self.detail.data = sandik.detail
 
 
@@ -115,6 +147,8 @@ class UpdateSandikForm(SandikForm):
     # formda değil, kendi sayfalarında güncellenir. (Not: Para birimi sonradan güncellenemez)
     type = None
     currency = None
+    # Aidat türü de ayrı sayfadadır (`ContributionTypeForm`): sabit aidata geçmek üyelerin aidatını değiştirir
+    contribution_type = None
 
     # Borç talebi özelliği (`sandik/debt_request/`); alan adı `Sandik` sütunuyla aynıdır. Etiket, tanıtım sayfasına
     # bağlantıyla `__init__`te kurulur (adres ancak istek içinde üretilebilir).
@@ -125,8 +159,11 @@ class UpdateSandikForm(SandikForm):
     def __init__(self, sandik, form_title='Sandık bilgileri formu', *args, **kwargs):
         super().__init__(form_title=form_title, *args, **kwargs)
         self._sandik_currency = sandik.currency
-        apply_currency_to_amount_field(self.contribution_amount, sandik.currency,
-                                       field_name="Aidat miktarı")
+        if sandik.is_contribution_fixed():
+            apply_currency_to_amount_field(self.contribution_amount, sandik.currency,
+                                           field_name="Aidat miktarı")
+        else:
+            del self.contribution_amount
         self.is_debt_request_enabled.label = Label(
             self.is_debt_request_enabled.id,
             Markup('Üyeler borç isteğini siteden gönderebilsin '
@@ -153,6 +190,54 @@ class SandikTypeForm(CustomFlaskForm):
     def __init__(self, form_title='Sandık türü formu', *args, **kwargs):
         super().__init__(form_title=form_title, *args, **kwargs)
         self.type.choices += [(str(value), text) for value, text in Sandik.TYPE.strings.items()]
+
+
+class ContributionTypeForm(CustomFlaskForm):
+    """Sandığı **diğer** aidat türüne geçirir. Hedef tür gizli alandadır: eski bir sekmeden ya da iki kez gönderilen
+    form, sandığı istemeden geri çevirmesin."""
+    contribution_type = HiddenField()
+
+    contribution_amount = DecimalField(
+        label="Aidat miktarı:",
+        validators=[
+            input_required_validator("Aidat miktarı"),
+        ],
+    )
+
+    submit = SubmitField(label="Kaydet")
+
+    def __init__(self, sandik, *args, **kwargs):
+        if sandik.is_contribution_fixed():
+            self.target = Sandik.CONTRIBUTION_TYPE.BY_MEMBER
+            title = "Üyeye göre değişen aidata geç"
+        else:
+            self.target = Sandik.CONTRIBUTION_TYPE.FIXED
+            title = "Sabit aidata geç"
+        super().__init__(form_title=title, *args, **kwargs)
+        self.submit.label = Label(self.submit.id, title)
+        if self.target == Sandik.CONTRIBUTION_TYPE.FIXED:
+            apply_currency_to_amount_field(self.contribution_amount, sandik.currency, field_name="Aidat miktarı")
+        else:
+            del self.contribution_amount
+
+    def is_for_current_state(self):
+        return self.contribution_type.data == str(self.target)
+
+
+class ConfirmMembershipForm(CustomFlaskForm):
+    """Üyeye göre aidatlı sandıkta başvuru onaylanırken üyenin aidatı sorulur"""
+    contribution_amount = DecimalField(
+        label="Aidat miktarı:",
+        validators=[
+            input_required_validator("Aidat miktarı"),
+        ],
+    )
+
+    submit = SubmitField(label="Onayla")
+
+    def __init__(self, sandik, form_title="Üyenin aidatı", *args, **kwargs):
+        super().__init__(form_title=form_title, *args, **kwargs)
+        apply_currency_to_amount_field(self.contribution_amount, sandik.currency, field_name="Aidat miktarı")
 
 
 class SelectSandikForm(CustomFlaskForm):
@@ -319,8 +404,11 @@ class AddMemberForm(CustomFlaskForm):
         super().__init__(form_title=form_title, *args, **kwargs)
         self.web_user.choices += auth_db.web_users_form_choices(exclusions=sandik.members_set.web_user_ref,
                                                                 only_active_user=True)
-        apply_currency_to_amount_field(self.contribution_amount, sandik.currency,
-                                       field_name="Aidat miktarı")
+        if sandik.is_contribution_fixed():
+            show_fixed_contribution_amount(self.contribution_amount, sandik)
+        else:
+            apply_currency_to_amount_field(self.contribution_amount, sandik.currency,
+                                           field_name="Aidat miktarı")
         try:
             max_share = sandik_preferences.get_max_number_of_share(sandik=sandik)
             self.number_of_share.validators.append(
@@ -372,8 +460,11 @@ class EditMemberForm(CustomFlaskForm):
         super().__init__(form_title=form_title, *args, **kwargs)
         # `fill_values_with_member` yalnızca GET'te çağrılıyor; birim doğrulaması POST'ta da
         # gerekli olduğu için sandık burada alınır.
-        apply_currency_to_amount_field(self.contribution_amount, sandik.currency,
-                                       field_name="Aidat miktarı")
+        if sandik.is_contribution_fixed():
+            show_fixed_contribution_amount(self.contribution_amount, sandik)
+        else:
+            apply_currency_to_amount_field(self.contribution_amount, sandik.currency,
+                                           field_name="Aidat miktarı")
 
     def fill_values_with_member(self, member):
         self.email_address.data = member.web_user_ref.email_address

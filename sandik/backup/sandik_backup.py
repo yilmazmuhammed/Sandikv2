@@ -136,6 +136,8 @@ def collect_sheets(sandik: Sandik, now: datetime = None):
     sheets.append(Sheet("Özet", [("Bilgi", TEXT), ("Değer", TEXT)], [
         ("Sandık", sandik.name),
         ("Sandık türü", sandik.type_str()),
+        ("Aidat türü", sandik.contribution_type_str()),
+        *([("Aidat miktarı", ("money", sandik.contribution_amount))] if sandik.is_contribution_fixed() else []),
         ("Para birimi", sandik.currency_str()),
         ("Açılış tarihi", sandik.date_of_opening),
         ("Yedeğin alındığı an", now),

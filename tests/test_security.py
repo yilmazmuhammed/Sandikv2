@@ -18,7 +18,7 @@ from sandik.app import create_app, flash_message, js_html, nl2br
 from sandik.auth import login_limit
 from sandik.auth import db as auth_db
 from sandik.utils import safe_next_url
-from sandik.utils.db_models import BankAccount, MoneyTransaction, SandikRule, WebUser
+from sandik.utils.db_models import BankAccount, MoneyTransaction, Sandik, SandikRule, WebUser
 
 from tests import factories
 
@@ -66,7 +66,8 @@ def _setup_sandik_with_payload_member():
     with db_session:
         admin = factories.make_web_user(email_address=ADMIN_EMAIL, name="Site", surname="Yöneticisi")
         manager = factories.make_web_user(name="Sandık", surname="Yöneticisi")
-        sandik = factories.make_sandik(created_by=manager, name=PAYLOAD_SCRIPT)
+        sandik = factories.make_sandik(created_by=manager, name=PAYLOAD_SCRIPT,
+                                       contribution_type=Sandik.CONTRIBUTION_TYPE.FIXED)
         evil = factories.make_web_user(name=PAYLOAD_JS, surname=PAYLOAD_SCRIPT)
         applicant = factories.make_web_user(name=PAYLOAD_JS, surname="Başvuran")
         sandik.applicant_web_users_set.add(applicant)

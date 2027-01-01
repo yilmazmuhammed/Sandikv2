@@ -30,6 +30,11 @@ yer görünür olmalı; yalnızca yeni hâl gönderilir, eskisi gönderilmez. G�
 alınacağı (geçici veritabanı, Node ile Playwright, kapalı CDN'in npm paketlerine yönlendirilmesi) `myilmaz_tr`
 deposunun CLAUDE.md'sinde aynı başlık altındadır.
 
+## Sade kod (kullanıcı kuralı)
+
+Kod olabildiğince sade kalır. Çok nadir kullanılacak ya da belki hiç kullanılmayacak durumlar için kod yazılmaz. Böyle
+bir durumda gerçek bir risk varsa önce kullanıcıya anlatılır; "yap" derse eklenir, demezse eklenmez.
+
 ## Uygulama ne yapar?
 
 Bir "sandık" (imece usulü ortak kasa) yönetim uygulamasıdır. Üyeler her ay **aidat** öder, biriken
@@ -155,6 +160,29 @@ ilgilidir, sonucu belirlemez.
 Tercih yalnızca bu soruya bakar. "Vadesi gelmemiş ödemeleri öde" bağlantıları (`payments_page.html`,
 `sandik_summary_for_member_page.html`) ve gecelik iş, `pay_future_payments`i kendileri açıkça
 verdikleri için tercihe bakmaz — oralarda niyet zaten tıklayan kişinindir.
+
+## Aidat türü (`Sandik.contribution_type`)
+
+Kullanıcı istedi (2027-01): aidatı ya sandık belirler ya üye; eskiden ikisi birden açıktı. Sandık türünden
+(klasik / güven bağlı) bağımsız, ayrı bir sütundur.
+
+| Tür | Aidat kimin | Davranış |
+|---|---|---|
+| `FIXED` (1, "Sabit aidat") | `Sandik.contribution_amount` | Bütün **aktif** üyelerinki ona eşittir, tek tek değiştirilemez. Üye formlarında alan kapalıdır, gelse de sayfa okumaz. Sandığın aidatı değişince üyelerinki de değişir |
+| `BY_MEMBER` (2, "Üyeye göre değişen aidat") | `Member.contribution_amount` | Sandığın aidatı yoktur, `Sandik.contribution_amount` **okunmaz** (taşımadan kalan eski değer durabilir). Üye eklerken ve başvuru onaylarken aidat sorulur |
+
+- **Hesapların kaynağı iki türde de `Member.contribution_amount`tır** (aidat oluşturma, tahminler, hatırlatma); tür
+  yalnızca onu kimin değiştirebildiğini belirler. `Sandik.contribution_amount` okuyan yeni kod önce
+  `is_contribution_fixed()` sormalıdır.
+- Tür sandık oluştururken seçilir, sonra `/sandik/<id>/aidat-turunu-guncelle` ile değişir (sandık detayındaki kalem).
+  Sabit aidata geçiş bütün aktif üyelerin aidatını girilen tutara çeker (kaç üyenin değişeceği sorulur, her üyenin eski
+  tutarı Log'a yazılır); üyeye göre aidata geçiş hiçbir tutarı değiştirmez. Oluşmuş `Contribution` kayıtlarına
+  dokunulmaz. Form hedef türü gizli alanda taşır: iki kez gönderilen form türü geri çevirmez.
+- Üyeye göre aidatta başvuru `basvuru-onayla/<id>/aidat` sayfasından onaylanır; tek tuşla onay ucu oraya yönlendirir.
+- **Var olan sandıklar** (`0004_aidat_turu` taşıması): aidatı 0'dan büyük olan ve bütün aktif üyelerinin aidatı ona eşit
+  olan sandık sabit, gerisi üyeye göre sayıldı; **hiçbir tutar değiştirilmedi**.
+  Eski JSON yedekleri için ayrı kod yoktur (kullanıcı istedi).
+- Testler `tests/test_contribution_type.py`.
 
 ## Ana sayfa: "Aylık ödemelerim" tablosu (`general/utils.py` → `get_home_page_data`)
 
@@ -632,7 +660,11 @@ Böylece deploy **elle bir adım gerektirmez**: ana sitenin `/paw`ından git pul
 - Uygulananlar `schema_migration` tablosunda tutulur, her taşıma bir kez çalışır. İşlemler ayrıca
   kendi kontrolünü de yapar (sütun varsa eklemez, tablo yoksa atlar), yani elle müdahale edilmiş
   veya sıfırdan kurulmuş veritabanlarında da güvenlidir.
-- Çok işçili sunucuda iki süreç aynı anda taşıma denerse, kaybeden kaydı görüp sessizce atlar.
+- Çok işçili sunucuda iki süreç aynı anda taşıma denerse kaybeden hata alır, diğerinin kaydı yazmasını en fazla 10 sn
+  bekler ve atlar (`_wait_until_applied_by_another_process`). Eskiden tek sefer bakıyordu; MySQL 8'de denenince
+  (2027-01) geç kalan işçi "Duplicate column name" ile açılamıyordu.
+- **Canlı veritabanı MySQL 5.7.44'tür** (2027-01). Yerelde deneme gerçek **MySQL** ile yapılır, MariaDB ile değil: Pony'nin Json sütunları için ürettiği
+  `CAST(... AS JSON)` MariaDB'de sözdizimi hatasıdır (üye güncelleme 500 verir).
 - Hata **yukarı fırlatılır**: uygulamanın yarım şemayla açılmaması gerekir.
 - `database_target_from_env()` hem `db.bind()` hem taşımalar tarafından kullanılır; ikisinin farklı
   veritabanına bakması "taşıma çalıştı ama uygulama eski şemayı görüyor" hatasına yol açardı.
