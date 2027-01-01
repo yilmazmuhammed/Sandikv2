@@ -762,6 +762,7 @@ class Log(db.Entity):
         class CONTRIBUTION:
             first, last = 900, 999
             CREATE = first + 1
+            UPDATE = first + 2
             DELETE = first + 3
 
         class BANK_ACCOUNT:

@@ -178,6 +178,9 @@ Kullanıcı istedi (2027-01): aidatı ya sandık belirler ya üye; eskiden ikisi
   Sabit aidata geçiş bütün aktif üyelerin aidatını girilen tutara çeker (kaç üyenin değişeceği sorulur, her üyenin eski
   tutarı Log'a yazılır); üyeye göre aidata geçiş hiçbir tutarı değiştirmez. Oluşmuş `Contribution` kayıtlarına
   dokunulmaz. Form hedef türü gizli alanda taşır: iki kez gönderilen form türü geri çevirmez.
+- Sabit aidatın tutarı "Sandık bilgilerini güncelle"de değişince sorulur (kullanıcı istedi): **bu aydan** itibaren mi
+  (bu ayın ödemesi tamamlanmamış aidatları da yeni tutara çekilir, `update_open_contributions`), **gelecek aydan** mı.
+  Ödenmiş aidatlar ve geçmiş ayların aidatları ikisinde de değişmez. Tür değiştirirken bu soru yoktur.
 - Üyeye göre aidatta başvuru `basvuru-onayla/<id>/aidat` sayfasından onaylanır; tek tuşla onay ucu oraya yönlendirir.
 - **Var olan sandıklar** (`0004_aidat_turu` taşıması): aidatı 0'dan büyük olan ve bütün aktif üyelerinin aidatı ona eşit
   olan sandık sabit, gerisi üyeye göre sayıldı; **hiçbir tutar değiştirilmedi**.

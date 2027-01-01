@@ -49,6 +49,37 @@ def test_updating_a_fixed_sandik_updates_active_members_only():
     assert _amounts(sandik) == [80, 150, 150]
 
 
+def test_updating_the_fixed_amount_asks_when_it_starts(app):
+    browser, sid, _, _ = _world(app, FIXED, ("100", "100", "100"))
+    this_month, last_month = period_utils.current_period(), period_utils.previous_period()
+    with db_session:
+        manager = Sandik[sid].members_set.select().first().web_user_ref
+        unpaid, partly, paid = [m.shares_set.select().first() for m in Sandik[sid].members_set.select().order_by(Member.id)]
+        factories.make_contribution(share=unpaid, term=last_month, created_by=manager)
+        factories.make_contribution(share=unpaid, term=this_month, created_by=manager)
+        factories.pay_contribution_partially(partly, this_month, Decimal(40), manager)
+        factories.pay_contribution_partially(paid, this_month, Decimal(100), manager)
+
+    def contributions():
+        with db_session:
+            return sorted((c.term, c.amount, c.is_fully_paid) for c in Contribution.select())
+
+    url = f"/sandik/{sid}/guncelle"
+    browser.get(url)
+    before = contributions()
+    assert browser.post(url, name="S", detail="", contribution_amount="120",
+                        update_open_contributions="").status_code == 302
+    assert contributions() == before  # gelecek aydan itibaren
+
+    assert browser.post(url, name="S", detail="", contribution_amount="150",
+                        update_open_contributions="true").status_code == 302
+    assert contributions() == [(last_month, 100, False), (this_month, 100, True),
+                               (this_month, 150, False), (this_month, 150, False)]
+    with db_session:
+        assert _amounts(Sandik[sid]) == [150, 150, 150]
+        assert select(log for log in Log if log.type == Log.TYPE.CONTRIBUTION.UPDATE).count() == 2
+
+
 @db_session
 def test_updating_a_by_member_sandik_never_touches_members():
     manager, sandik = _sandik(BY_MEMBER, ["100", "250"])

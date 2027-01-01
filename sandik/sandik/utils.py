@@ -124,14 +124,21 @@ def _apply_fixed_contribution_to_members(sandik, updated_by):
                                     contribution_amount=sandik.contribution_amount)
 
 
-def update_sandik(sandik: Sandik, updated_by, contribution_amount=None, **kwargs):
-    """Aidat yalnızca sabit aidatlı sandıkta güncellenir (bütün üyelerinkiyle birlikte); diğerinde yok sayılır."""
+def update_sandik(sandik: Sandik, updated_by, contribution_amount=None, update_open_contributions=False, **kwargs):
+    """Aidat yalnızca sabit aidatlı sandıkta güncellenir (bütün üyelerinkiyle birlikte); diğerinde yok sayılır.
+
+    `update_open_contributions`: bu ayın ödemesi tamamlanmamış aidatları da yeni tutara çekilir.
+    """
     if sandik.is_contribution_fixed() and contribution_amount is not None:
         # Form verisi `flask_form_to_dict`ten string olarak gelir
         kwargs["contribution_amount"] = Decimal(contribution_amount)
     db.update_sandik(sandik=sandik, updated_by=updated_by, **kwargs)
     if "contribution_amount" in kwargs:
         _apply_fixed_contribution_to_members(sandik=sandik, updated_by=updated_by)
+        if update_open_contributions:
+            for contribution in transaction_db.get_open_contributions_of_current_period(sandik=sandik):
+                transaction_db.update_contribution_amount(contribution=contribution, updated_by=updated_by,
+                                                          amount=sandik.contribution_amount)
     return sandik
 
 

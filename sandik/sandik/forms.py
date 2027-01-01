@@ -150,6 +150,9 @@ class UpdateSandikForm(SandikForm):
     # Aidat türü de ayrı sayfadadır (`ContributionTypeForm`): sabit aidata geçmek üyelerin aidatını değiştirir
     contribution_type = None
 
+    # Aidat değişince sayfadaki soruyla doldurulur: bu ayın ödenmemiş aidatları da güncellensin mi?
+    update_open_contributions = HiddenField()
+
     # Borç talebi özelliği (`sandik/debt_request/`); alan adı `Sandik` sütunuyla aynıdır. Etiket, tanıtım sayfasına
     # bağlantıyla `__init__`te kurulur (adres ancak istek içinde üretilebilir).
     is_debt_request_enabled = BooleanField(label="Üyeler borç isteğini siteden gönderebilsin")
