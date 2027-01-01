@@ -206,8 +206,13 @@ def test_estimate_tells_when_money_will_be_there():
     assert estimate["kind"] == "period" and estimate["period"] == utils.forecast_periods(4)[3]
     assert estimate["on_time"] is False  # 1 hafta sonrasına istemişti
 
-    late_ok = utils.preview_for_member(b, Decimal("1500"), TODAY + timedelta(days=200))
-    assert late_ok["queue_number"] == 3 and late_ok["estimate"]["on_time"] is True  # hipotetik ikinci talep
+    # Hipotetik üçüncü talep: toplam 5.000 gerekir, 6 ay sonra birikir. Tahmin ay bazında olduğu için istenen gün
+    # "bugün + N gün" değil aydan hesaplanır; yoksa sonuç testin ayın kaçında çalıştığına göre değişir.
+    money_month, next_month = (date.fromisoformat(f"{p}-01") for p in utils.forecast_periods(8)[6:])
+    late_ok = utils.preview_for_member(b, Decimal("1500"), next_month)
+    assert late_ok["queue_number"] == 3 and late_ok["estimate"]["on_time"] is True
+    same_month = utils.preview_for_member(b, Decimal("1500"), money_month)["estimate"]
+    assert same_month["on_time"] is False and same_month["same_month"] is True
 
 
 def test_money_due_in_the_needed_month_may_not_be_on_time():

@@ -1402,6 +1402,12 @@ Yavaş yavaş büyütülen bir pytest paketi var (2026-08'de başladı). Kurulum
   oluşturma dahil), böylece testler uygulamanın gerçek yoluna yakın kalır. Yeni bir senaryo
   kurarken önce burada uygun bir fabrika olup olmadığına bak, yoksa ekle.
 - Testler `@db_session` dekoratörüyle yazılır (Pony sorguları bir session içinde olmalı).
+- **Testler çalıştırıldıkları güne bağlı olmamalıdır.** Ay bazlı bir sonuç (ör. borç talebinin tahmini) beklenirken
+  tarih `TODAY + timedelta(days=200)` gibi gün sayısıyla değil dönemden (`forecast_periods`, ayın 1'i) hesaplanır;
+  200 gün bir ayın başında 6, sonunda 7 ay sonrasına düşer ve test yalnızca ayın bazı günlerinde kırılır. Şüphelenilen
+  test `time-machine` ile (geçici ortama kurulur) ay başı, ay sonu ve yılbaşında denenir. `time.monotonic()` ile
+  karşılaştırılan bir değeri "çok eski" yapmak için `0.0` değil `float("-inf")` yazılır (yeni açılmış makinede
+  monotonic 60'tan küçük olabilir).
 - **Dış dünyaya çıkan işleri enjekte edilebilir yaz.** `reminder.run_payment_reminder` şablon basma
   (`render`), gönderme (`send`) ve adres üretme (`url_builder`) işlerini parametre olarak alır;
   `tests/test_payment_reminder.py` bu sayede Flask ve SMTP olmadan koşar. Yeni bir dış bağımlılık

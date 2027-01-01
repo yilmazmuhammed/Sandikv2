@@ -75,7 +75,8 @@ def smtp(monkeypatch):
     monkeypatch.setenv("SANDIKv2_EMAIL_BOT_PASSWORD", "x")
     monkeypatch.setenv("SANDIKv2_REMINDER_EMAIL_ENABLED", "1")
     monkeypatch.delenv("SANDIKv2_REMINDER_EMAIL_TEST_ADDRESS", raising=False)
-    monkeypatch.setattr(email_queue, "_last_check", 0.0)
+    # 0.0 değil: time.monotonic() makinenin açılışından sayar, yeni açılmış makinede 60'tan küçük olabilir
+    monkeypatch.setattr(email_queue, "_last_check", float("-inf"))
 
     def create_bot():
         if state.connect_error:

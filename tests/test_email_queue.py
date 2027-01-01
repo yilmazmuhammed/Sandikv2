@@ -231,7 +231,7 @@ def test_pages_drain_due_rows_at_most_once_a_minute(smtp, web_app, monkeypatch):
     client.get("/sayfa").close()  # bir dakika dolmadı
     assert len(smtp.outbox) == 1
 
-    monkeypatch.setattr(email_queue, "_last_check", 0.0)
+    monkeypatch.setattr(email_queue, "_last_check", float("-inf"))
     client.get("/sayfa").close()
     assert len(smtp.outbox) == 2
 
