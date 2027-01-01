@@ -177,3 +177,35 @@ def test_currency_column_is_added_to_existing_sandiks(sqlite_db):
     assert "currency" in [c[1] for c in con.execute('PRAGMA table_info("Sandik")')]
     assert con.execute('SELECT currency FROM "Sandik"').fetchone()[0] == Currency.TRY
     con.close()
+
+
+def test_waits_for_another_process_applying_the_same_migration(sqlite_db, monkeypatch):
+    """İki işçi aynı anda açılırsa geç kalan hata alır; diğeri kaydı yazana kadar beklemeli, açılışı düşürmemeli."""
+    class Loser(migrations.Operation):
+        def apply(self, backend, dry_run=False):
+            raise RuntimeError("Duplicate column name")
+
+    def other_process_finishes(_seconds):
+        con = sqlite3.connect(sqlite_db)
+        con.execute("INSERT INTO schema_migration VALUES ('9999_deneme', 'simdi')")
+        con.commit()
+        con.close()
+
+    monkeypatch.setattr("sandik.utils.migrations.steps.MIGRATIONS",
+                        [migrations.Migration("9999_deneme", "deneme", [Loser()])])
+    monkeypatch.setattr(migrations.time, "sleep", other_process_finishes)
+    assert migrations.run_migrations(provider="sqlite", params={"filename": sqlite_db}) == []
+
+
+def test_a_real_error_is_still_raised(sqlite_db, monkeypatch):
+    class Broken(migrations.Operation):
+        def apply(self, backend, dry_run=False):
+            raise RuntimeError("gerçek hata")
+
+    monkeypatch.setattr("sandik.utils.migrations.steps.MIGRATIONS",
+                        [migrations.Migration("9999_deneme", "deneme", [Broken()])])
+    clock = iter(range(0, 1000, 5))
+    monkeypatch.setattr(migrations.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(migrations.time, "sleep", lambda _seconds: None)
+    with pytest.raises(RuntimeError, match="gerçek hata"):
+        migrations.run_migrations(provider="sqlite", params={"filename": sqlite_db})

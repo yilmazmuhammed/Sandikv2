@@ -24,6 +24,7 @@ taşımalar uygulanmış olarak işaretlenir ve tabloları Pony en güncel şema
 """
 import os
 import re
+import time
 from datetime import datetime
 
 MIGRATION_TABLE = "schema_migration"
@@ -477,6 +478,23 @@ def is_enabled() -> bool:
     return (os.getenv("SANDIKv2_AUTO_MIGRATE") or "1").strip() not in ("0", "false", "False", "hayir")
 
 
+def _wait_until_applied_by_another_process(backend, name, seconds=10) -> bool:
+    """
+    Aynı taşımayı o anda başka bir süreç uyguluyorsa bitirmesini bekler.
+
+    MySQL'de `ALTER TABLE` hemen görünür olur ama taşımanın kaydı en sonda yazılır: geç kalan süreç
+    "sütun zaten var" hatasını kayıt yazılmadan önce alır. Tek sefer bakıp vazgeçerse o işçi açılamaz.
+    """
+    deadline = time.monotonic() + seconds
+    while True:
+        backend.rollback()  # yeni okuma: MySQL aynı işlem içinde eski görüntüyü verir
+        if name in backend.applied_migrations():
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.2)
+
+
 def run_migrations(provider, params, dry_run=False, log=None):
     """
     Bekleyen taşımaları sırayla uygular ve yapılanların listesini döndürür.
@@ -505,9 +523,9 @@ def run_migrations(provider, params, dry_run=False, log=None):
                     backend.commit()
             except Exception:
                 backend.rollback()
-                # Çok işçili sunucuda başka bir süreç aynı anda uygulamış olabilir; kayıt
-                # düşülmüşse hatayı yutup devam ediyoruz, düşülmemişse gerçek bir hata var.
-                if not dry_run and migration.name in backend.applied_migrations():
+                # Çok işçili sunucuda başka bir süreç aynı anda uyguluyor olabilir; kayıt
+                # düşülürse hatayı yutup devam ediyoruz, düşülmezse gerçek bir hata var.
+                if not dry_run and _wait_until_applied_by_another_process(backend, migration.name):
                     if log:
                         log(f"[{migration.name}] başka bir süreç uygulamış, atlandı")
                     continue
