@@ -75,4 +75,12 @@ MIGRATIONS = [
                 description="üyelerinin aidatı aynı olan sandıklar sabit aidatlı sayıldı", table="Member"),
         ],
     ),
+    Migration(
+        name="0005_hisse_dondurma",
+        description="Hissenin dondurulmuş olup olmadığı",
+        operations=[
+            AddColumn("Share", "is_frozen", "BOOLEAN NOT NULL",
+                      default={"mysql": "0", "postgres": "false", "sqlite": "0"}),
+        ],
+    ),
 ]

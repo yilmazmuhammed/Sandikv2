@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from pony.orm import select, flush, distinct
 
 from sandik.transaction.exceptions import InvalidRemoveOperation, TransactionException, MaximumInstallmentExceeded
@@ -48,9 +50,9 @@ def create_installment(debt, created_by, **kwargs) -> Installment:
 
 def create_contribution(share, period, created_by, amount=None, log_detail=""):
     if amount is None:
-        amount = share.member_ref.contribution_amount
+        amount = Decimal(0) if share.is_frozen else share.member_ref.contribution_amount
     return Contribution(
-        amount=amount, term=period, share_ref=share,
+        amount=amount, term=period, share_ref=share, is_fully_paid=amount == 0,
         logs_set=Log(web_user_ref=created_by, type=Log.TYPE.CONTRIBUTION.CREATE, detail=log_detail)
     )
 
@@ -416,8 +418,9 @@ def get_paid_contributions(whose):
 
 
 def get_contributions_of_current_period(sandik):
-    """Kapatılmış hisselerinki gelmez: onların aidatı iade edilmiştir."""
+    """Kapatılmış ve dondurulmuş hisselerinki gelmez: aidatları iade edilmiştir ya da 0'dır."""
     return select_contributions(lambda c: c.share_ref.member_ref.sandik_ref == sandik and c.share_ref.is_active
+                                          and not c.share_ref.is_frozen
                                           and c.term == period_utils.current_period())
 
 
@@ -529,6 +532,7 @@ def get_contribution_periods_with_amounts(sandik: Sandik = None, member: Member 
             c.amount for c in Contribution if
             (not sandik or c.sandik_ref == sandik)
             and (not member or c.member_ref == member) and c.term == period
+            and c.amount != 0  # dondurulmuş hisselerin aidatı
         )[:]
     return periods_with_amounts
 

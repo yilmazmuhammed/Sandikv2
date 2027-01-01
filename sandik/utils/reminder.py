@@ -116,7 +116,7 @@ def _projected_contribution_rows(member, term, show_share):
     rows = []
     for share in member.get_active_shares().order_by(lambda s: s.share_order_of_member):
         # `get` değil `exists`: canlı veride aynı hisse/ay için birden fazla aidat olabiliyor (get hata verirdi).
-        if Contribution.exists(share_ref=share, term=term):
+        if share.is_frozen or Contribution.exists(share_ref=share, term=term):
             continue
         rows.append({
             "kind": KIND_CONTRIBUTION,

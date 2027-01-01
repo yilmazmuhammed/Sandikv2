@@ -189,6 +189,25 @@ Kullanıcı istedi (2027-01): aidatı ya sandık belirler ya üye; eskiden ikisi
   Eski JSON yedekleri için ayrı kod yoktur (kullanıcı istedi).
 - Testler `tests/test_contribution_type.py`.
 
+## Hisse dondurma (`Share.is_frozen`)
+
+Kullanıcı istedi (2027-01): bir süre aidat alınmayacak hisse dondurulur (eskiden aidatı elle 1 ₺ yapılıyordu, sabit
+aidatta bu mümkün değil). Ayrı tablo ya da ay aralığı **yoktur** (kullanıcı istedi): tek sütun, yönetici bitirene kadar
+sürer; geçmişini 0 tutarlı aidat kayıtları tutar. Hisse aktif sayılmaya devam eder (`is_active`).
+
+- **Dondurulmuş hissenin aidatı yine oluşur, ama 0 tutarla** (`transaction/db.py → create_contribution`). 0 tutarlı aidat
+  ödenmiş açılır; yoksa ödenmemişlerde görünür ve ödeme girilince 0 tutarlı tahsilat oluşurdu.
+- Dondurunca (`sandik/utils.py → freeze_share`) bu ayın tamamı ödenmemiş aidatı 0 olur, kısmi ödeme üyenin işleme
+  konmamış parasına geçer; ödenmişse dokunulmaz. Geçmiş ayların aidatları değişmez. Bitirince (`unfreeze_share`) bu ayın 0
+  olan aidatı üyenin aidatına çıkar.
+- **Yeni borç alınamaz**: `sandik_preferences.remaining_debt_balance` 0 verir (elle verilen borç ve borç talebi buradan
+  geçer). Taksitler ödenmeye devam eder.
+- Aidatı hesaplayan her yer dondurulmuş hisseyi atlamalıdır: ana sayfa ve Cüzdan (`_future_contribution_amounts`), kasa
+  tahmini (`monthly_inflows`), yönetici ön hatırlatması (`_projected_contribution_rows`), sabit aidatın bu aydan itibaren
+  değişmesi (`get_contributions_of_current_period`), eski aidat ekleme (`get_contribution_periods_with_amounts`).
+- Arayüz: üye özetindeki "Hisseler" tablosu → "Dondur" / "Dondurmayı bitir" (yazma yetkisi). Testler
+  `tests/test_share_freeze.py`.
+
 ## Ana sayfa: "Aylık ödemelerim" tablosu (`general/utils.py` → `get_home_page_data`)
 
 Kullanıcının bütün sandıklarındaki ödenmemiş aidat ve taksitleri ay × sandık tablosunda gösterir.

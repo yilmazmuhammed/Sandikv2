@@ -547,6 +547,24 @@ def remove_share_from_member_page(sandik_id, member_id, share_id):
                                                 sandik_id=sandik_id, member_id=member_id)))
 
 
+@sandik_page_bp.route("/<int:sandik_id>/uye-<int:member_id>/hisse-<int:share_id>/<any(dondur, coz):action>",
+                      methods=["POST"])
+@sandik_authorization_required(permission="write")
+@member_required
+def freeze_share_page(sandik_id, member_id, share_id, action):
+    share = db.get_share(id=share_id, member_ref=g.member, is_active=True)
+    if not share:
+        abort(404, "Hisse bulunamadı")
+
+    if action == "dondur":
+        utils.freeze_share(share=share, frozen_by=current_user)
+    else:
+        utils.unfreeze_share(share=share, unfrozen_by=current_user)
+
+    return redirect(safe_referrer(url_for("sandik_page_bp.member_summary_for_management_page",
+                                          sandik_id=sandik_id, member_id=member_id)))
+
+
 @sandik_page_bp.route("/<int:sandik_id>/tercihlerim", methods=["GET", "POST"])
 @to_be_member_of_sandik_required
 def update_member_preferences_page(sandik_id):

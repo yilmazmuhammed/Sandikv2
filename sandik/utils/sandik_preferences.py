@@ -32,7 +32,7 @@ def get_start_period(sandik, debt_date):
 
 def remaining_debt_balance(sandik, whose):
     if isinstance(whose, Share):
-        if not whose.is_active:
+        if not whose.is_active or whose.is_frozen:
             return Decimal(0)
         no_rule_msg = f"Hissenin alabileceği borç miktarını tespit etmek için geçerli kural bulunamadı." \
                       f"<br>Lütfen önce açılabilecek en fazla hisse sayısı için sandık kuralı ekleyiniz." \

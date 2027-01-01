@@ -370,7 +370,8 @@ def monthly_inflows(sandik, periods):
                     continue
                 contribution = existing.get(p)
                 if contribution is None:
-                    inflow[p] += member.contribution_amount
+                    if not share.is_frozen:
+                        inflow[p] += member.contribution_amount
                 elif not contribution.is_fully_paid:
                     inflow[p] += contribution.amount - contribution.get_paid_amount()
     return inflow

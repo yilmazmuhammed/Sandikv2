@@ -436,6 +436,25 @@ def remove_share_from_member(share: Share, removed_by, refunded_money_transactio
     return refunded_money_transaction
 
 
+def freeze_share(share: Share, frozen_by):
+    """Hisseyi dondurur: bundan sonraki aidatları 0 olur. Bu ayın aidatının tamamı ödenmediyse o da 0 olur (ödenen
+    kısım üyenin işleme konmamış parasına geçer), ödendiyse ona dokunulmaz. Geçmiş ayların aidatları değişmez."""
+    db.update_share(share=share, updated_by=frozen_by, is_frozen=True)
+    for contribution in transaction_db.select_contributions(
+            share_ref=share, term=period_utils.current_period(), is_fully_paid=False):
+        transaction_utils.change_contribution_amount(contribution=contribution, amount=Decimal(0),
+                                                     updated_by=frozen_by)
+
+
+def unfreeze_share(share: Share, unfrozen_by):
+    """Dondurmayı bitirir: bu ayın 0 olan aidatı üyenin aidatına çıkar. Önceki aylar 0 kalır."""
+    db.update_share(share=share, updated_by=unfrozen_by, is_frozen=False)
+    for contribution in transaction_db.select_contributions(
+            share_ref=share, term=period_utils.current_period(), amount=0):
+        transaction_utils.change_contribution_amount(
+            contribution=contribution, amount=share.member_ref.contribution_amount, updated_by=unfrozen_by)
+
+
 RULE_NUMBER_PATTERN = re.compile(r"\d+(?:\.\d+)?")
 RULE_VARIABLE_PATTERN = re.compile(r"\{([^{}]*)\}")
 

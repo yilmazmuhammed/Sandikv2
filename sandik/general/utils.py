@@ -158,6 +158,7 @@ def _future_contribution_amounts(member, periods):
     `transaction_db.create_contribution`ın varsayılanıyla aynı formüldür (üyenin aidat tutarı, hisse
     başına); hatırlatma e-postasındaki gelecek ay aidatıyla da aynıdır (`reminder.py`). Kaydı zaten
     olan (ör. elle oluşturulmuş) hisse/ay atlanır: ödenmemişse gerçek kayıt tabloya zaten girmiştir.
+    Dondurulmuş hisseler de atlanır (aidatları 0'dır).
     **Veritabanına hiçbir şey yazılmaz.**
     """
     if not periods or member.contribution_amount <= 0:
@@ -167,6 +168,8 @@ def _future_contribution_amounts(member, periods):
         lambda c: c.share_ref.member_ref == member and c.term >= first_period)}
     amounts = {}
     for share in member.get_active_shares():
+        if share.is_frozen:
+            continue
         opening_period = period_utils.date_to_period(share.date_of_opening)
         for term in periods:
             if term < opening_period or (share.id, term) in existing:
