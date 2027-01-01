@@ -9,7 +9,6 @@ from pony.orm import db_session, flush, select
 from sandik.app import create_app
 from sandik.auth import login_limit
 from sandik.sandik import utils
-from sandik.sandik.exceptions import AddMemberException, ContributionTypeException, UpdateMemberException
 from sandik.utils import migrations
 from sandik.utils import period as period_utils
 from sandik.utils.db_models import Contribution, Log, Member, Sandik, SandikRule
@@ -38,16 +37,6 @@ def _amounts(sandik):
 
 
 # --- İş kuralları ------------------------------------------------------------------------------
-
-@db_session
-def test_member_amount_cannot_be_changed_alone_when_fixed():
-    manager, sandik = _sandik(FIXED, ["100", "100"])
-    member = sandik.members_set.select().first()
-    with pytest.raises(UpdateMemberException):
-        utils.update_member_of_sandik(member=member, updated_by=manager, contribution_amount=Decimal("150"))
-    utils.update_member_of_sandik(member=member, updated_by=manager, detail="not")  # diğer alanlar serbest
-    assert member.detail == "not" and _amounts(sandik) == [100, 100]
-
 
 @db_session
 def test_updating_a_fixed_sandik_updates_active_members_only():
@@ -91,11 +80,6 @@ def test_switching_to_by_member_changes_no_amount():
     manager, sandik = _sandik(FIXED, ["100", "100"])
     utils.update_contribution_type(sandik=sandik, contribution_type=BY_MEMBER, updated_by=manager)
     assert not sandik.is_contribution_fixed() and _amounts(sandik) == [100, 100]
-    with pytest.raises(ContributionTypeException):
-        utils.update_contribution_type(sandik=sandik, contribution_type=BY_MEMBER, updated_by=manager)
-    with pytest.raises(ContributionTypeException):
-        utils.update_contribution_type(sandik=sandik, contribution_type=FIXED, updated_by=manager)  # tutar yok
-    assert _amounts(sandik) == [100, 100]
 
 
 @db_session
@@ -105,9 +89,6 @@ def test_new_member_amount_depends_on_the_type():
                                                   confirmed_by=manager, contribution_amount=Decimal("5"))
     assert member.contribution_amount == 100
     manager, by_member = _sandik(BY_MEMBER)
-    with pytest.raises(AddMemberException):
-        utils.confirm_membership_application(sandik=by_member, web_user=factories.make_web_user(),
-                                             confirmed_by=manager)
     member = utils.confirm_membership_application(sandik=by_member, web_user=factories.make_web_user(),
                                                   confirmed_by=manager, contribution_amount=Decimal("70"))
     assert member.contribution_amount == 70

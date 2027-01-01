@@ -14,7 +14,7 @@ from sandik.sandik.exceptions import MaxShareCountExceed, NotActiveMemberExcepti
     InvalidRuleVariable, InvalidRuleCharacter, InvalidArgument, RuleOperatorCountException, ThereIsNoMember, \
     InvalidRuleFormula, \
     ThereIsNoShare, RemoveMemberException, RemoveShareException
-from sandik.sandik.exceptions import AddMemberException, ContributionTypeException, UpdateMemberException
+from sandik.sandik.exceptions import UpdateMemberException
 from sandik.transaction import utils as transaction_utils, db as transaction_db
 from sandik.utils import period as period_utils, sandik_preferences
 from sandik.utils.formula import FormulaError, evaluate_expression as evaluate_formula_expression
@@ -69,30 +69,16 @@ def remove_trust_relationships_from_sandik(sandik, removed_by):
 
 
 def create_sandik(created_by, contribution_type, contribution_amount=None, **kwargs) -> Sandik:
-    """Sabit aidatlı sandık aidatıyla, üyeye göre aidatlı sandık aidatsız (0) kurulur."""
-    contribution_type = int(contribution_type)
-    if contribution_type == Sandik.CONTRIBUTION_TYPE.FIXED:
-        contribution_amount = Decimal(contribution_amount or 0)
-        if contribution_amount <= 0:
-            raise ContributionTypeException("Sabit aidatlı sandıkta aidat miktarı 0'dan büyük olmalıdır.")
-    else:
-        contribution_amount = Decimal(0)
+    if int(contribution_type) == Sandik.CONTRIBUTION_TYPE.BY_MEMBER:
+        contribution_amount = Decimal(0)  # sandığın aidatı yoktur
     return db.create_sandik(created_by=created_by, contribution_type=contribution_type,
                             contribution_amount=contribution_amount, **kwargs)
 
 
-def contribution_amount_of_new_member(sandik, contribution_amount=None):
-    """Sabit aidatlı sandıkta aidatı sandık belirler (verilen tutar sayılmaz), diğerinde verilmesi zorunludur."""
-    if sandik.is_contribution_fixed():
-        return sandik.contribution_amount
-    if contribution_amount is None:
-        raise AddMemberException("Bu sandıkta her üyenin aidatı ayrıdır. Lütfen üyenin aidat miktarını giriniz.")
-    return contribution_amount
-
-
 def add_member_to_sandik(sandik, web_user, date_of_membership, detail, number_of_share, added_by,
                          contribution_amount=None):
-    contribution_amount = contribution_amount_of_new_member(sandik=sandik, contribution_amount=contribution_amount)
+    if sandik.is_contribution_fixed():
+        contribution_amount = sandik.contribution_amount
     member = db.create_member(sandik=sandik, web_user=web_user, created_by=added_by,
                               contribution_amount=contribution_amount, detail=detail,
                               date_of_membership=date_of_membership)
@@ -107,11 +93,6 @@ def add_member_to_sandik(sandik, web_user, date_of_membership, detail, number_of
 
 
 def update_member_of_sandik(member, updated_by, date_of_membership=None, **kwargs):
-    sandik = member.sandik_ref
-    if "contribution_amount" in kwargs and sandik.is_contribution_fixed() \
-            and kwargs["contribution_amount"] != sandik.contribution_amount:
-        raise UpdateMemberException("Bu sandıkta aidat sabittir, üyelerin aidatı tek tek değiştirilemez.")
-
     if date_of_membership and date_of_membership != member.date_of_membership:
         if date_of_membership < member.date_of_membership:
             for share in member.get_active_shares().filter(date_of_opening=member.date_of_membership):
@@ -160,12 +141,7 @@ def update_contribution_type(sandik: Sandik, contribution_type: int, updated_by,
     Sabit aidata geçerken bütün aktif üyelerin aidatı `contribution_amount` olur. Üyeye göre aidata geçerken hiçbir
     tutar değişmez: herkes o günkü aidatıyla devam eder (sandığınki durur ama artık okunmaz).
     """
-    if contribution_type == sandik.contribution_type:
-        raise ContributionTypeException("Sandık zaten bu aidat türünü kullanıyor, değişiklik yapılmadı.")
-
     if contribution_type == Sandik.CONTRIBUTION_TYPE.FIXED:
-        if not contribution_amount or contribution_amount <= 0:
-            raise ContributionTypeException("Sabit aidat miktarı 0'dan büyük olmalıdır.")
         db.update_sandik(sandik=sandik, updated_by=updated_by, contribution_type=contribution_type,
                          contribution_amount=contribution_amount)
         _apply_fixed_contribution_to_members(sandik=sandik, updated_by=updated_by)
@@ -180,7 +156,8 @@ def get_contribution_amounts_of_members(sandik):
 
 
 def confirm_membership_application(sandik, web_user, confirmed_by, contribution_amount=None):
-    contribution_amount = contribution_amount_of_new_member(sandik=sandik, contribution_amount=contribution_amount)
+    if sandik.is_contribution_fixed():
+        contribution_amount = sandik.contribution_amount
     member = db.create_member(sandik=sandik, web_user=web_user, confirmed_by=confirmed_by,
                               contribution_amount=contribution_amount)
     add_share_to_member(member=member, added_by=confirmed_by)

@@ -48,10 +48,6 @@ class UpdateMemberException(MembershipException):
     pass
 
 
-class ContributionTypeException(MembershipException):
-    pass
-
-
 class RemoveMemberException(MembershipException):
     pass
 

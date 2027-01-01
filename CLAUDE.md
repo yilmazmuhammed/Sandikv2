@@ -30,6 +30,11 @@ yer görünür olmalı; yalnızca yeni hâl gönderilir, eskisi gönderilmez. G�
 alınacağı (geçici veritabanı, Node ile Playwright, kapalı CDN'in npm paketlerine yönlendirilmesi) `myilmaz_tr`
 deposunun CLAUDE.md'sinde aynı başlık altındadır.
 
+## Sade kod (kullanıcı kuralı)
+
+Kod olabildiğince sade kalır. Çok nadir kullanılacak ya da belki hiç kullanılmayacak durumlar için kod yazılmaz. Böyle
+bir durumda gerçek bir risk varsa önce kullanıcıya anlatılır; "yap" derse eklenir, demezse eklenmez.
+
 ## Uygulama ne yapar?
 
 Bir "sandık" (imece usulü ortak kasa) yönetim uygulamasıdır. Üyeler her ay **aidat** öder, biriken
@@ -163,7 +168,7 @@ Kullanıcı istedi (2027-01): aidatı ya sandık belirler ya üye; eskiden ikisi
 
 | Tür | Aidat kimin | Davranış |
 |---|---|---|
-| `FIXED` (1, "Sabit aidat") | `Sandik.contribution_amount` | Bütün **aktif** üyelerinki ona eşittir, tek tek değiştirilemez. Üye formlarında alan kapalıdır (gelse de okunmaz); `utils.update_member_of_sandik` farklı tutarı reddeder. Sandığın aidatı değişince üyelerinki de değişir |
+| `FIXED` (1, "Sabit aidat") | `Sandik.contribution_amount` | Bütün **aktif** üyelerinki ona eşittir, tek tek değiştirilemez. Üye formlarında alan kapalıdır, gelse de sayfa okumaz. Sandığın aidatı değişince üyelerinki de değişir |
 | `BY_MEMBER` (2, "Üyeye göre değişen aidat") | `Member.contribution_amount` | Sandığın aidatı yoktur, `Sandik.contribution_amount` **okunmaz** (taşımadan kalan eski değer durabilir). Üye eklerken ve başvuru onaylarken aidat sorulur |
 
 - **Hesapların kaynağı iki türde de `Member.contribution_amount`tır** (aidat oluşturma, tahminler, hatırlatma); tür
