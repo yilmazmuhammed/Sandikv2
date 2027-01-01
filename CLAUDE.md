@@ -1364,9 +1364,8 @@ olmaması gereken her karakter `FormulaError` (bir `ValueError`) verir.
   formülü hesaplanmaz (her zaman geçerli demektir). Sıfıra bölme hata değildir, deneme 1 ile yapıldığı için de
   çıkmaz.
 - Testler `tests/test_formula.py`. Ortamda `cexprtk==0.4.1` kuruluysa sunucudaki kural biçimleri ve formun kabul
-  edeceği rastgele formüller iki hesaplayıcıda karşılaştırılır; kurulu değilse atlanır. Hesaplayıcı değişirse bir
-  3.9 ortamında çalıştırılmalıdır:
-  `uv venv -p 3.9 /tmp/v39 && uv pip install -p /tmp/v39/bin/python -r requirements.txt -r requirements-dev.txt cexprtk==0.4.1`.
+  edeceği rastgele formüller iki hesaplayıcıda karşılaştırılır; kurulu değilse atlanır. Karşılaştırma 2026-11'de Python 3.9 ile yapıldı;
+  sunucu artık 3.12 olduğu için gerekirse `cexprtk`nin o sürüme kurulup kurulamadığına bakılmalıdır.
 - Kuralları sunucudan okumak için PythonAnywhere konsolunda salt okunur bir sorgu yeterlidir (MySQL'de tablo adı
   küçük harf: `sandikrule`). API ile bir konsola komut göndermek için konsolun tarayıcıda bir kez açılmış olması gerekir.
 
@@ -1405,8 +1404,8 @@ yol gösterir; doğrulama sunucudadır. **Düzenlemede tür değişmez** (sıra 
 
 ## Bağımlılıklar
 
-Sunucu **Python 3.9**'dur: `requirements.txt`teki sürümler 3.9'u destekleyen son sürümlerdir (2026-11'de
-güncellendi). `cexprtk` 2026-11'de kaldırıldı (kurulu hâlde ~108 MB), yerine `simpleeval` geldi (bkz. "Kural formülleri"). Uygulama ana sitenin altında yayınlandığında sunucuya kurulan, ana deponun kökündeki birleşik
+Sunucu **Python 3.12**'dir (2027-01'de 3.9'dan geçildi): `requirements.txt`teki sürümler 3.12'yi destekleyen son sürümlerdir.
+`pony` 0.7.20 zorunludur, 0.7.19 3.12'de sorguları çözemez. `cexprtk` 2026-11'de kaldırıldı (kurulu hâlde ~108 MB), yerine `simpleeval` geldi (bkz. "Kural formülleri"). Uygulama ana sitenin altında yayınlandığında sunucuya kurulan, ana deponun kökündeki birleşik
 `requirements.txt`tir; buradaki dosya onunla aynı sürümlerde tutulur.
 `openpyxl` (3.1.5) 2026-12'de sandık yedeğinin Excel'i için eklendi; ana depoda başka uygulamalar için zaten kuruluydu.
 
