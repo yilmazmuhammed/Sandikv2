@@ -37,8 +37,6 @@ def restore_database(backup_data):
             for row in backup_data[table.__name__]:
                 row.pop(relation, None)  # alan sonradan eklendiyse eski yedekte yoktur
 
-    db.fill_missing_contribution_types(backup_data)
-
     admin_users = auth_db.get_admin_web_users()
     admin_users_data = [user.to_dict() for user in admin_users]
 

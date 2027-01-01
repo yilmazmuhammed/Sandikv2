@@ -8,7 +8,6 @@ from pony.orm import db_session, flush, select
 
 from sandik.app import create_app
 from sandik.auth import login_limit
-from sandik.backup import db as backup_db
 from sandik.sandik import utils
 from sandik.sandik.exceptions import AddMemberException, ContributionTypeException, UpdateMemberException
 from sandik.utils import migrations
@@ -139,17 +138,6 @@ def test_migration_classifies_existing_sandiks_without_changing_amounts(tmp_path
     assert con.execute('SELECT "id", "sandik_ref", "contribution_amount", "is_active" FROM "Member"').fetchall() \
         == members
     con.close()
-
-
-def test_old_json_backup_gets_the_same_classification():
-    data = {"Sandik": [{"id": 1, "contribution_amount": "100.00"}, {"id": 2, "contribution_amount": "100.00"},
-                       {"id": 3, "contribution_amount": "0.00"},
-                       {"id": 4, "contribution_amount": "100.00", "contribution_type": BY_MEMBER}],
-            "Member": [{"sandik_ref": 1, "contribution_amount": "100", "is_active": True},
-                       {"sandik_ref": 1, "contribution_amount": "80", "is_active": False},
-                       {"sandik_ref": 2, "contribution_amount": "250", "is_active": True}]}
-    backup_db.fill_missing_contribution_types(data)
-    assert [row["contribution_type"] for row in data["Sandik"]] == [FIXED, BY_MEMBER, BY_MEMBER, BY_MEMBER]
 
 
 # --- Sayfalar ----------------------------------------------------------------------------------

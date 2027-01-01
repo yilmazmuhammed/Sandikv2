@@ -175,8 +175,8 @@ Kullanıcı istedi (2027-01): aidatı ya sandık belirler ya üye; eskiden ikisi
   dokunulmaz. Form hedef türü gizli alanda taşır: iki kez gönderilen form türü geri çevirmez.
 - Üyeye göre aidatta başvuru `basvuru-onayla/<id>/aidat` sayfasından onaylanır; tek tuşla onay ucu oraya yönlendirir.
 - **Var olan sandıklar** (`0004_aidat_turu` taşıması): aidatı 0'dan büyük olan ve bütün aktif üyelerinin aidatı ona eşit
-  olan sandık sabit, gerisi üyeye göre sayıldı; **hiçbir tutar değiştirilmedi**. Türü taşımayan eski JSON yedekleri de
-  geri yüklenirken aynı kuralla sınıflanır (`backup/db.py → fill_missing_contribution_types`).
+  olan sandık sabit, gerisi üyeye göre sayıldı; **hiçbir tutar değiştirilmedi**.
+  Eski JSON yedekleri için ayrı kod yoktur (kullanıcı istedi).
 - Testler `tests/test_contribution_type.py`.
 
 ## Ana sayfa: "Aylık ödemelerim" tablosu (`general/utils.py` → `get_home_page_data`)
