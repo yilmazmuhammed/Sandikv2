@@ -174,13 +174,15 @@ Kullanıcı istedi (2027-01): aidatı ya sandık belirler ya üye; eskiden ikisi
 - **Hesapların kaynağı iki türde de `Member.contribution_amount`tır** (aidat oluşturma, tahminler, hatırlatma); tür
   yalnızca onu kimin değiştirebildiğini belirler. `Sandik.contribution_amount` okuyan yeni kod önce
   `is_contribution_fixed()` sormalıdır.
-- Tür sandık oluştururken seçilir, sonra `/sandik/<id>/aidat-turunu-guncelle` ile değişir (sandık detayındaki kalem).
-  Sabit aidata geçiş bütün aktif üyelerin aidatını girilen tutara çeker (kaç üyenin değişeceği sorulur, her üyenin eski
-  tutarı Log'a yazılır); üyeye göre aidata geçiş hiçbir tutarı değiştirmez. Oluşmuş `Contribution` kayıtlarına
-  dokunulmaz. Form hedef türü gizli alanda taşır: iki kez gönderilen form türü geri çevirmez.
-- Sabit aidatın tutarı "Sandık bilgilerini güncelle"de değişince sorulur (kullanıcı istedi): **bu aydan** itibaren mi
-  (bu ayın ödemesi tamamlanmamış aidatları da yeni tutara çekilir, `update_open_contributions`), **gelecek aydan** mı.
-  Ödenmiş aidatlar ve geçmiş ayların aidatları ikisinde de değişmez. Tür değiştirirken bu soru yoktur.
+- Tür sandık oluştururken seçilir. Sonra tür **ve miktar tek sayfadan** değişir (kullanıcı istedi): "Aidatı güncelle",
+  `/sandik/<id>/aidati-guncelle` (sandık detayındaki kalem; `utils.update_contribution`). "Sandık bilgilerini güncelle"de
+  aidat yoktur. Sabit aidat bütün aktif üyelerin aidatını girilen tutara çeker (her üyenin eski tutarı Log'a yazılır);
+  üyeye göre aidata geçiş hiçbir tutarı değiştirmez.
+- Sabit aidata geçerken ya da sabit aidatın tutarı değişince sorulur (kullanıcı istedi): **bu aydan** itibaren mi
+  (`update_contributions_of_this_month`), **gelecek aydan** mı. Bu aydan seçilirse bu ayın oluşmuş bütün aidatları,
+  **ödenmiş olanlar dahil**, yeni tutara çekilir (`transaction/utils.py → change_contribution_amount`): aidat artınca
+  fark ödenmemiş kalır, azalınca fazla ödenen kısım üyenin işleme konmamış parası olur. Geçmiş ayların aidatları ve
+  kapatılmış hisselerinki değişmez.
 - Üyeye göre aidatta başvuru `basvuru-onayla/<id>/aidat` sayfasından onaylanır; tek tuşla onay ucu oraya yönlendirir.
 - **Var olan sandıklar** (`0004_aidat_turu` taşıması): aidatı 0'dan büyük olan ve bütün aktif üyelerinin aidatı ona eşit
   olan sandık sabit, gerisi üyeye göre sayıldı; **hiçbir tutar değiştirilmedi**.

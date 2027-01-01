@@ -56,6 +56,7 @@ def create_contribution(share, period, created_by, amount=None, log_detail=""):
 
 
 def update_contribution_amount(contribution, amount, updated_by):
+    """Tutar ödenenden az olamaz; düşürürken `transaction/utils.py → change_contribution_amount` kullanılır."""
     Log(web_user_ref=updated_by, type=Log.TYPE.CONTRIBUTION.UPDATE, logged_contribution_ref=contribution,
         detail=f"amount: {contribution.amount} -> {amount}")
     contribution.amount = amount
@@ -414,8 +415,9 @@ def get_paid_contributions(whose):
         raise Exception("ERRCODE: 0008, MSG: 'whose' sadece 'Member' yada 'Share' olabilir.")
 
 
-def get_open_contributions_of_current_period(sandik):
-    return select_contributions(lambda c: c.share_ref.member_ref.sandik_ref == sandik and not c.is_fully_paid
+def get_contributions_of_current_period(sandik):
+    """Kapatılmış hisselerinki gelmez: onların aidatı iade edilmiştir."""
+    return select_contributions(lambda c: c.share_ref.member_ref.sandik_ref == sandik and c.share_ref.is_active
                                           and c.term == period_utils.current_period())
 
 

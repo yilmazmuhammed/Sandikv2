@@ -90,9 +90,6 @@ class SandikForm(CustomFlaskForm):
 
     submit = SubmitField(label="Kaydet")
 
-    # Sandık düzenlenirken para birimi formda yer almaz; o zaman birim sandığın kendisinden gelir.
-    _sandik_currency = None
-
     def __init__(self, form_title='Kayıt formu', *args, **kwargs):
         super().__init__(form_title=form_title, *args, **kwargs)
         if self.type:
@@ -108,24 +105,17 @@ class SandikForm(CustomFlaskForm):
                 self.contribution_amount.validators = [Optional()]
                 self.contribution_amount.flags.required = False
 
-    def selected_currency(self):
-        """Aidat miktarının hangi para biriminde doğrulanacağı"""
-        if self.currency and self.currency.data:
-            return int(self.currency.data)
-        return self._sandik_currency
-
     def validate_contribution_amount(self, field):
         """Aidat, para biriminin en küçük parçasının katı olmalı.
 
         Sandık **oluşturulurken** birim aynı formda seçildiği için alanın `step`i önceden
-        bilinemez; bu yüzden kontrol sunucuda yapılır. (Düzenleme formunda `step` zaten
-        sandığın biriminden geliyor, bu kontrol orada ikinci bir emniyet.)
+        bilinemez; bu yüzden kontrol sunucuda yapılır.
         """
-        if self.contribution_type and self.contribution_type.data == str(Sandik.CONTRIBUTION_TYPE.BY_MEMBER):
+        if self.contribution_type.data == str(Sandik.CONTRIBUTION_TYPE.BY_MEMBER):
             return  # tutar kullanılmayacak
-        currency = self.selected_currency()
-        if currency is None or field.data is None:
+        if not self.currency.data or field.data is None:
             return
+        currency = int(self.currency.data)
         unit = money.unit_of(currency)
         if not money.is_multiple_of_unit(field.data, unit):
             raise ValidationError(f"Aidat miktarı {money.format_amount(unit, currency)}"
@@ -137,8 +127,6 @@ class SandikForm(CustomFlaskForm):
             self.type.data = str(sandik.type)
         if self.currency:
             self.currency.data = str(sandik.currency)
-        if self.contribution_amount:
-            self.contribution_amount.data = sandik.contribution_amount
         self.detail.data = sandik.detail
 
 
@@ -147,11 +135,9 @@ class UpdateSandikForm(SandikForm):
     # formda değil, kendi sayfalarında güncellenir. (Not: Para birimi sonradan güncellenemez)
     type = None
     currency = None
-    # Aidat türü de ayrı sayfadadır (`ContributionTypeForm`): sabit aidata geçmek üyelerin aidatını değiştirir
+    # Aidat türü ve miktarı da ayrı sayfadadır (`ContributionForm`)
     contribution_type = None
-
-    # Aidat değişince sayfadaki soruyla doldurulur: bu ayın ödenmemiş aidatları da güncellensin mi?
-    update_open_contributions = HiddenField()
+    contribution_amount = None
 
     # Borç talebi özelliği (`sandik/debt_request/`); alan adı `Sandik` sütunuyla aynıdır. Etiket, tanıtım sayfasına
     # bağlantıyla `__init__`te kurulur (adres ancak istek içinde üretilebilir).
@@ -159,14 +145,8 @@ class UpdateSandikForm(SandikForm):
     # Alanlar tanımlanma sırasıyla çizilir: "Kaydet" yeni alanın altında kalsın diye yeniden tanımlanır.
     submit = SubmitField(label="Kaydet")
 
-    def __init__(self, sandik, form_title='Sandık bilgileri formu', *args, **kwargs):
+    def __init__(self, form_title='Sandık bilgileri formu', *args, **kwargs):
         super().__init__(form_title=form_title, *args, **kwargs)
-        self._sandik_currency = sandik.currency
-        if sandik.is_contribution_fixed():
-            apply_currency_to_amount_field(self.contribution_amount, sandik.currency,
-                                           field_name="Aidat miktarı")
-        else:
-            del self.contribution_amount
         self.is_debt_request_enabled.label = Label(
             self.is_debt_request_enabled.id,
             Markup('Üyeler borç isteğini siteden gönderebilsin '
@@ -195,10 +175,12 @@ class SandikTypeForm(CustomFlaskForm):
         self.type.choices += [(str(value), text) for value, text in Sandik.TYPE.strings.items()]
 
 
-class ContributionTypeForm(CustomFlaskForm):
-    """Sandığı **diğer** aidat türüne geçirir. Hedef tür gizli alandadır: eski bir sekmeden ya da iki kez gönderilen
-    form, sandığı istemeden geri çevirmesin."""
-    contribution_type = HiddenField()
+class ContributionForm(CustomFlaskForm):
+    """Sandığın aidat türü ve (sabit aidatta) miktarı"""
+    contribution_type = SelectField(
+        label="Aidat türü:",
+        choices=[(str(value), text) for value, text in Sandik.CONTRIBUTION_TYPE.strings.items()],
+    )
 
     contribution_amount = DecimalField(
         label="Aidat miktarı:",
@@ -207,24 +189,17 @@ class ContributionTypeForm(CustomFlaskForm):
         ],
     )
 
+    # Sayfadaki soruyla doldurulur: yeni aidat bu ayın aidatlarına da uygulansın mı?
+    update_contributions_of_this_month = HiddenField()
+
     submit = SubmitField(label="Kaydet")
 
-    def __init__(self, sandik, *args, **kwargs):
-        if sandik.is_contribution_fixed():
-            self.target = Sandik.CONTRIBUTION_TYPE.BY_MEMBER
-            title = "Üyeye göre değişen aidata geç"
+    def __init__(self, sandik, form_title="Aidat formu", *args, **kwargs):
+        super().__init__(form_title=form_title, *args, **kwargs)
+        if self.contribution_type.data == str(Sandik.CONTRIBUTION_TYPE.BY_MEMBER):
+            self.contribution_amount.validators = [Optional()]
         else:
-            self.target = Sandik.CONTRIBUTION_TYPE.FIXED
-            title = "Sabit aidata geç"
-        super().__init__(form_title=title, *args, **kwargs)
-        self.submit.label = Label(self.submit.id, title)
-        if self.target == Sandik.CONTRIBUTION_TYPE.FIXED:
             apply_currency_to_amount_field(self.contribution_amount, sandik.currency, field_name="Aidat miktarı")
-        else:
-            del self.contribution_amount
-
-    def is_for_current_state(self):
-        return self.contribution_type.data == str(self.target)
 
 
 class ConfirmMembershipForm(CustomFlaskForm):

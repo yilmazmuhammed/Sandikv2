@@ -1,0 +1,55 @@
+{% extends "utils/form_layout.html" %}
+
+{% block js_block2 %}
+{% include "sandik/parts/contribution_amount_toggle.html" %}
+<script>
+  // Sabit aidat değişiyorsa ne zamandan itibaren geçerli olacağını sorar
+  $(function () {
+    const currentAmount = {{ g.sandik.contribution_amount if g.sandik.is_contribution_fixed() else "null" }};
+
+    $("#form").on("submit", function (e) {
+      const amount = parseFloat($("#contribution_amount").val());
+      if ($("#contribution_type").val() !== "1" || amount === currentAmount) {
+        return;
+      }
+      e.preventDefault();
+      const form = this;
+      showConfirmDialog(`Bütün üyelerin aidatı ${formatMoneyWithSymbol(amount)} olacak. Ne zamandan itibaren geçerli olsun?\n\n`
+        + "Bu aydan itibaren derseniz bu ayın ödenmiş aidatları da güncellenir: eksik kalan üye farkı borçlanır, "
+        + "fazla ödemiş üyenin farkı işleme konmamış parasına eklenir.", {
+        title: "Aidat değişiyor",
+        confirmText: "Bu aydan itibaren",
+        rejectText: "Gelecek aydan itibaren",
+        hint: "Geçmiş ayların aidatları iki seçenekte de değişmez. Vazgeçmek için pencereyi (X) ile kapatınız.",
+      }).then(function (result) {
+        if (result === CONFIRM_DIALOG_RESULT.DISMISS) {
+          return;
+        }
+        $("#update_contributions_of_this_month").val(result === CONFIRM_DIALOG_RESULT.CONFIRM ? "true" : "");
+        submitFormDirectly(form);
+      });
+    });
+  });
+</script>
+{% endblock %}
+
+{% block content_under_form_block %}
+  <div class="panel panel-default" style="max-width:600px; margin: 20px auto;">
+    <div class="panel-body">
+      <p><b>Sabit aidat:</b> Aidatı sandık belirler, bütün üyeler aynı aidatı öder. Üyelerin aidatı tek tek
+        değiştirilemez.</p>
+      <p><b>Üyeye göre değişen aidat:</b> Sandığın aidatı yoktur, her üyenin aidatı kendi sayfasından düzenlenir. Bu türe
+        geçince üyelerin şu anki aidatı değişmez.</p>
+      {% if g.contribution_amounts %}
+      <table class="table" style="margin-bottom: 0;">
+        <thead><tr><th>Üyelerin şu anki aidatı</th><th>Üye sayısı</th></tr></thead>
+        <tbody>
+        {% for amount, count in g.contribution_amounts %}
+          <tr><td>{{ amount|money(g.sandik) }}</td><td>{{ count }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}

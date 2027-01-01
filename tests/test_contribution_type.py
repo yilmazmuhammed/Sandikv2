@@ -44,8 +44,9 @@ def test_updating_a_fixed_sandik_updates_active_members_only():
     left = Member.get(contribution_amount=Decimal("80"))
     left.is_active = False
     flush()
-    utils.update_sandik(sandik=sandik, updated_by=manager, contribution_amount="150", name="Yeni ad")
-    assert sandik.contribution_amount == 150 and sandik.name == "Yeni ad"
+    utils.update_contribution(sandik=sandik, updated_by=manager, contribution_type=FIXED,
+                              contribution_amount=Decimal(150))
+    assert sandik.contribution_amount == 150
     assert _amounts(sandik) == [80, 150, 150]
 
 
@@ -64,27 +65,57 @@ def test_updating_the_fixed_amount_asks_when_it_starts(app):
         with db_session:
             return sorted((c.term, c.amount, c.is_fully_paid) for c in Contribution.select())
 
-    url = f"/sandik/{sid}/guncelle"
+    url = f"/sandik/{sid}/aidati-guncelle"
     browser.get(url)
     before = contributions()
-    assert browser.post(url, name="S", detail="", contribution_amount="120",
-                        update_open_contributions="").status_code == 302
+    assert browser.post(url, contribution_type="1", contribution_amount="120",
+                        update_contributions_of_this_month="").status_code == 302
     assert contributions() == before  # gelecek aydan itibaren
 
-    assert browser.post(url, name="S", detail="", contribution_amount="150",
-                        update_open_contributions="true").status_code == 302
-    assert contributions() == [(last_month, 100, False), (this_month, 100, True),
-                               (this_month, 150, False), (this_month, 150, False)]
+    assert browser.post(url, contribution_type="1", contribution_amount="150",
+                        update_contributions_of_this_month="true").status_code == 302
+    assert contributions() == [(last_month, 100, False)] + [(this_month, 150, False)] * 3
     with db_session:
         assert _amounts(Sandik[sid]) == [150, 150, 150]
-        assert select(log for log in Log if log.type == Log.TYPE.CONTRIBUTION.UPDATE).count() == 2
+        assert select(log for log in Log if log.type == Log.TYPE.CONTRIBUTION.UPDATE).count() == 3
 
 
 @db_session
-def test_updating_a_by_member_sandik_never_touches_members():
-    manager, sandik = _sandik(BY_MEMBER, ["100", "250"])
-    utils.update_sandik(sandik=sandik, updated_by=manager, contribution_amount="999", name="Yeni ad")
-    assert sandik.name == "Yeni ad" and sandik.contribution_amount == 100 and _amounts(sandik) == [100, 250]
+def test_lowering_this_month_returns_the_overpaid_part():
+    manager, sandik = _sandik(FIXED, ["100", "100", "100"])
+    shares = [m.shares_set.select().first() for m in sandik.members_set.select().order_by(Member.id)]
+    term = period_utils.current_period()
+    paid, mt = factories.pay_contribution_partially(shares[0], term, Decimal(70), manager)
+    second = factories.make_money_transaction(member=shares[0].member_ref, amount=Decimal(30), created_by=manager)
+    factories.make_sub_receipt(second, Decimal(30), manager, contribution_ref=paid)
+    partly, _ = factories.pay_contribution_partially(shares[1], term, Decimal(40), manager)
+    closed, _ = factories.pay_contribution_partially(shares[2], term, Decimal(100), manager)
+    flush()
+    utils.remove_share_from_member(share=shares[2], removed_by=manager)
+    balances = [s.member_ref.get_balance() for s in shares]
+
+    utils.update_contribution(sandik=sandik, updated_by=manager, contribution_type=FIXED,
+                              contribution_amount=Decimal(60), update_contributions_of_this_month=True)
+    flush()
+    assert (paid.amount, paid.is_fully_paid, paid.get_paid_amount()) == (60, True, 60)
+    assert (mt.get_undistributed_amount(), second.get_undistributed_amount()) == (10, 30)
+    assert not mt.is_fully_distributed and not second.is_fully_distributed
+    assert (partly.amount, partly.is_fully_paid, partly.get_paid_amount()) == (60, False, 40)
+    assert closed.amount == 100  # kapatılmış hissenin aidatı iade edilmişti
+    assert [s.member_ref.get_balance() for s in shares] == balances
+
+
+@pytest.mark.parametrize("contribution_type", [FIXED, BY_MEMBER])
+def test_sandik_info_page_never_changes_the_contribution(app, contribution_type):
+    browser, sid, _, _ = _world(app, contribution_type, ("100", "100"))
+    url = f"/sandik/{sid}/guncelle"
+    assert 'name="contribution_amount"' not in browser.get(url)
+    assert browser.post(url, name="Yeni ad", detail="", contribution_amount="999",
+                        contribution_type="1").status_code == 302
+    with db_session:
+        sandik = Sandik[sid]
+        assert sandik.name == "Yeni ad" and sandik.contribution_type == contribution_type
+        assert sandik.contribution_amount == 100 and _amounts(sandik) == [100, 100]
 
 
 @db_session
@@ -96,8 +127,8 @@ def test_switching_to_fixed_equalizes_members_but_not_existing_contributions():
     flush()
     updates_before = select(log for log in Log if log.type == Log.TYPE.MEMBER.UPDATE).count()
 
-    utils.update_contribution_type(sandik=sandik, contribution_type=FIXED, updated_by=manager,
-                                   contribution_amount=Decimal("300"))
+    utils.update_contribution(sandik=sandik, contribution_type=FIXED, updated_by=manager,
+                              contribution_amount=Decimal("300"))
     flush()
     assert sandik.is_contribution_fixed() and _amounts(sandik) == [300, 300, 300]
     assert contribution.amount == 250
@@ -109,7 +140,7 @@ def test_switching_to_fixed_equalizes_members_but_not_existing_contributions():
 @db_session
 def test_switching_to_by_member_changes_no_amount():
     manager, sandik = _sandik(FIXED, ["100", "100"])
-    utils.update_contribution_type(sandik=sandik, contribution_type=BY_MEMBER, updated_by=manager)
+    utils.update_contribution(sandik=sandik, contribution_type=BY_MEMBER, updated_by=manager)
     assert not sandik.is_contribution_fixed() and _amounts(sandik) == [100, 100]
 
 
@@ -281,9 +312,9 @@ def test_approval_is_rolled_back_without_a_share_rule(app):
         assert len(_amounts(Sandik[sid])) == 2 and not Sandik[sid].applicant_web_users_set.is_empty()
 
 
-def test_type_page_switches_once_even_if_sent_twice(app):
+def test_contribution_page_switches_the_type(app):
     browser, sid, mid, _ = _world(app, BY_MEMBER, ("100", "250", "250"))
-    url = f"/sandik/{sid}/aidat-turunu-guncelle"
+    url = f"/sandik/{sid}/aidati-guncelle"
     page = browser.get(url)
     assert 'value="250"' in page  # en çok kullanılan aidat önerilir
     assert browser.post(url, contribution_type="1").status_code == 200  # tutar zorunlu
@@ -292,7 +323,6 @@ def test_type_page_switches_once_even_if_sent_twice(app):
         assert _amounts(Sandik[sid]) == [100, 250, 250]
     form = dict(contribution_type="1", contribution_amount="200")
     assert browser.post(url, **form).status_code == 302
-    assert browser.post(url, **form).status_code == 302  # çift tıklama geri çevirmez
     with db_session:
         assert Sandik[sid].is_contribution_fixed() and _amounts(Sandik[sid]) == [200, 200, 200]
 
